@@ -34,7 +34,7 @@ func regenCRL(e *env, st store.Store, caRef string) error {
 	if err != nil {
 		return usagef("%v", err)
 	}
-	der, err := pki.CreateCRL(issuer, revokedEntries(ca), backdate, intFlag(e.cmd, "crl-days", 30), time.Now())
+	der, err := pki.CreateCRL(issuer, revokedEntries(ca), backdate, intFlag(e.cmd, "days", 30), time.Now())
 	if err != nil {
 		return err
 	}
@@ -51,7 +51,7 @@ func revokedEntries(ca *store.CARecord) []pki.RevokedEntry {
 
 func addCRLFlags(cmd *cobra.Command) {
 	cmd.Flags().String("backdate", "0", "CRL 的签发时间比当前时间提前的时长")
-	cmd.Flags().Int("crl-days", 30, "CRL 的有效期天数")
+	cmd.Flags().Int("days", 30, "CRL 的有效期天数")
 }
 
 func newCertRevokeCmd() *cobra.Command {
@@ -168,6 +168,19 @@ func newCRLGenCmd() *cobra.Command {
 	cmd.Flags().String("ca", "", "CA 的引用；省略时为全部 CA")
 	addCRLFlags(cmd)
 	return cmd
+}
+
+func serialKey(serial *big.Int) string { return serial.String() }
+
+// revokedSerials 返回全部 CA 的吊销记录中出现的序列号。
+func revokedSerials(cas []*store.CARecord) map[string]bool {
+	set := map[string]bool{}
+	for _, ca := range cas {
+		for _, r := range ca.Revoked {
+			set[serialKey(r.Serial)] = true
+		}
+	}
+	return set
 }
 
 // isRevoked 报告 CA 的吊销记录中是否有这个序列号。

@@ -52,6 +52,20 @@ func (s *Store) checkNameFree(name string) error {
 	return nil
 }
 
+// checkNameForIssue 允许给当前版本已被吊销的证书重新签发，其余情况与 checkNameFree 相同。
+func (s *Store) checkNameForIssue(name string) error {
+	if err := pki.ValidateName(name); err != nil {
+		return err
+	}
+	if e, ok := s.index.find(name); ok {
+		if e.kind == kindCert && !fileExists(filepath.Join(e.dir, name+".crt")) {
+			return nil
+		}
+		return fmt.Errorf("%w：%s %q 已经存在，如需替换请先吊销或删除", store.ErrNameTaken, e.kind, name)
+	}
+	return nil
+}
+
 func (s *Store) CreateIntermediate(issuerRef string, ca store.CARecord, key store.KeyMaterial, chainPEM []byte) error {
 	if err := s.refresh(); err != nil {
 		return err
@@ -104,7 +118,7 @@ func (s *Store) IssueCert(issuerRef string, cert store.CertRecord, key store.Key
 		if pending, err = s.index.pending(cert.Name); err != nil {
 			return err
 		}
-	} else if err := s.checkNameFree(cert.Name); err != nil {
+	} else if err := s.checkNameForIssue(cert.Name); err != nil {
 		return err
 	}
 	issuer, err := s.caEntry(issuerRef)
@@ -255,17 +269,18 @@ func (s *Store) RevokeCert(certRef string, serial *big.Int, info store.RevokedIn
 	}
 	revokedDir := filepath.Join(issuer.dir, "revoked")
 	return s.update(func(t *tx) error {
-		if serial == nil {
-			current, err := readPEMFirst(filepath.Join(e.dir, e.name+".crt"))
-			if err != nil {
+		// 吊销的是当前版本时，把它的文件移入 archive/，名称随后可以重新签发。
+		target := serial
+		if target == nil {
+			target = info.Serial
+		}
+		if current, err := readPEMFirst(filepath.Join(e.dir, e.name+".crt")); err == nil {
+			if curInfo, err := store.InfoFromDER(current); err != nil {
 				return err
-			}
-			curInfo, err := store.InfoFromDER(current)
-			if err != nil {
-				return err
-			}
-			if err := t.archiveVersion(e.dir, e.name, serialHex(curInfo.Serial), ".chain.pem", ".fullchain.pem"); err != nil {
-				return err
+			} else if curInfo.Serial.Cmp(target) == 0 {
+				if err := t.archiveVersion(e.dir, e.name, serialHex(curInfo.Serial), ".chain.pem", ".fullchain.pem"); err != nil {
+					return err
+				}
 			}
 		}
 		record, err := json.MarshalIndent(revokedRecord{

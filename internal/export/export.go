@@ -54,7 +54,11 @@ func Files(dir string, files map[string][]byte) error {
 }
 
 func isSecret(name string) bool {
-	return filepath.Ext(name) == ".key" || filepath.Ext(name) == ".enc" || filepath.Ext(name) == ".pass"
+	switch filepath.Ext(name) {
+	case ".key", ".enc", ".pass", ".p12", ".jks":
+		return true
+	}
+	return false
 }
 
 // parseChain 解析证书链，chain[0] 是证书本身。

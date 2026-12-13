@@ -255,10 +255,15 @@ func newCADeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			revoked := revokedSerials(cas)
+			var subs []string
 			for _, ca := range cas {
-				if underCA(ref, ca.Ref) && ca.Ref != ref {
-					return fmt.Errorf("请先删除 %s 之下的中间 CA %s", ref, ca.Ref)
+				if underCA(ref, ca.Ref) && ca.Ref != ref && !revoked[serialKey(ca.Current.Serial)] {
+					subs = append(subs, ca.Ref)
 				}
+			}
+			if len(subs) > 0 {
+				return fmt.Errorf("请先删除或吊销 %s 之下的中间 CA：%s", ref, strings.Join(subs, "、"))
 			}
 			certs, err := st.Certs()
 			if err != nil {
@@ -266,7 +271,8 @@ func newCADeleteCmd() *cobra.Command {
 			}
 			var names []string
 			for _, c := range certs {
-				if underCA(ref, c.Ref) {
+				// 当前版本已吊销的证书不阻止删除。
+				if underCA(ref, c.Ref) && c.HasCurrent() {
 					names = append(names, c.Ref)
 				}
 			}

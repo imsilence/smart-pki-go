@@ -146,6 +146,7 @@ type Store interface {
 	Cert(ref string) (*CertRecord, error)
 	Certs() ([]*CertRecord, error) // 所有签发者下的所有证书，包括没有当前版本的
 	CertKey(ref string) ([]byte, error)
+	KeyFiles(ref string) (enc, pass []byte, ok bool, err error)
 	Pending(name string) (*PendingRecord, error)
 	PendingAll() ([]PendingRecord, error)
 	Deleted() ([]DeletedEntry, error)

@@ -456,3 +456,31 @@ func randomPassphrase() ([]byte, error) {
 	}
 	return []byte(base64.RawURLEncoding.EncodeToString(buf)), nil
 }
+
+// KeyFiles 返回条目保存的加密私钥（PEM）和口令文件的内容；没有加密副本时 ok 为 false。
+func (s *Store) KeyFiles(ref string) (enc, pass []byte, ok bool, err error) {
+	if err := s.refresh(); err != nil {
+		return nil, nil, false, err
+	}
+	e, err := s.lookup(ref)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	base := e.name
+	if e.kind == kindCA {
+		base = "ca"
+	}
+	_, encPath, passPath := keyPaths(e.dir, base)
+	enc, err = os.ReadFile(encPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, false, nil
+	}
+	if err != nil {
+		return nil, nil, false, err
+	}
+	pass, err = os.ReadFile(passPath)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return enc, pass, true, nil
+}

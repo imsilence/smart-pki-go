@@ -64,7 +64,7 @@ func newRootCmd(version string) *cobra.Command {
 	root.PersistentFlags().String("root", defaultRoot(), "根目录（也可用环境变量 "+EnvRoot+" 指定）")
 	root.PersistentFlags().String("passphrase-file", "", "从文件读取私钥口令（也可用环境变量 SMART_PKI_PASSPHRASE）")
 
-	root.AddCommand(newInitCmd(), newCACmd(), newCRLCmd(), newListCmd(), newCertCmd())
+	root.AddCommand(newInitCmd(), newCACmd(), newCRLCmd(), newListCmd(), newCertCmd(), newExportCmd())
 	root.AddCommand(&cobra.Command{
 		Use:   "version",
 		Short: "输出版本号",
@@ -95,7 +95,9 @@ func exitCode(w io.Writer, err error) int {
 	}
 	var found *foundError
 	if errors.As(err, &found) {
-		fmt.Fprintln(w, found.msg)
+		if found.msg != "" {
+			fmt.Fprintln(w, found.msg)
+		}
 		return exitVerified
 	}
 	fmt.Fprintln(w, "错误：", err)

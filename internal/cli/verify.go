@@ -103,6 +103,13 @@ func newCertVerifyCmd() *cobra.Command {
 						o.Roots.AddCert(c)
 					}
 				}
+				for _, path := range splitPaths(stringFlag(cmd, "crl")) {
+					crls, err := readCRLs(path)
+					if err != nil {
+						return fmt.Errorf("解析 CRL 文件 %s 失败：%w", path, err)
+					}
+					o.CRLs = append(o.CRLs, crls...)
+				}
 				for _, path := range splitPaths(stringFlag(cmd, "chain")) {
 					for _, c := range readChainFile(path) {
 						o.Intermediates.AddCert(c)
@@ -137,13 +144,14 @@ func newCertVerifyCmd() *cobra.Command {
 				printVerify(e.out, r)
 			}
 			if !r.Valid {
-				return &foundError{"验证失败：" + r.Reason}
+				return &foundError{}
 			}
 			return nil
 		},
 	}
 	cmd.Flags().String("cert", "", "证书的引用（如 dev-issuer/server1）或证书文件")
 	cmd.Flags().String("chain", "", "证书链文件（PEM，可含根 CA），逗号分隔；不需要根目录时使用")
+	cmd.Flags().String("crl", "", "CRL 文件（PEM，可含多个），逗号分隔；文件模式下用于检查吊销状态")
 	cmd.Flags().String("host", "", "要求证书的 SAN 包含的域名")
 	cmd.Flags().String("ip", "", "要求证书的 SAN 包含的 IP 地址")
 	cmd.Flags().String("purpose", "", "要求的用途：server 或 client")
@@ -156,6 +164,14 @@ func splitPaths(spec string) []string {
 		return nil
 	}
 	return strings.Split(spec, ",")
+}
+
+func readCRLs(path string) ([]*x509.RevocationList, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return pki.ParseCRLs(data)
 }
 
 func readChainFile(path string) []*x509.Certificate {
