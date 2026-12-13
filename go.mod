@@ -3,6 +3,7 @@ module github.com/imsilence/smart-pki-go
 go 1.27.4
 
 require (
+	github.com/pavlo-v-chernykh/keystore-go/v4 v4.6.0
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/term v0.49.0
 	software.sslmate.com/src/go-pkcs12 v0.8.0

@@ -2,9 +2,7 @@ package export
 
 import (
 	"bytes"
-	"crypto/sha1"
 	"crypto/x509"
-	"encoding/asn1"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -14,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pavlo-v-chernykh/keystore-go/v4"
 	pkcs12 "software.sslmate.com/src/go-pkcs12"
 
 	"github.com/imsilence/smart-pki-go/internal/pki"
@@ -106,107 +105,63 @@ func TestJKS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := readJKS(data, []byte("secret"))
+	if magic := binary.BigEndian.Uint32(data); magic != 0xFEEDFEED {
+		t.Errorf("不是 JKS 格式：%x", magic)
+	}
+	ks := keystore.New()
+	if err := ks.Load(bytes.NewReader(data), []byte("secret")); err != nil {
+		t.Fatalf("应能用口令读回：%v", err)
+	}
+	entry, err := ks.GetPrivateKeyEntry("server1", []byte("secret"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].tag != tagPrivateKey || entries[0].alias != "server1" || !bytes.Equal(entries[0].key, keyDER) {
-		t.Errorf("私钥条目不正确：%+v", entries[0])
+	if !bytes.Equal(entry.PrivateKey, keyDER) {
+		t.Error("私钥不正确")
 	}
-	if len(entries[0].chain) != 2 || !bytes.Equal(entries[0].chain[0], chain[0]) || !bytes.Equal(entries[0].chain[1], chain[1]) {
-		t.Errorf("私钥条目的证书链不正确")
+	if len(entry.CertificateChain) != 2 || !bytes.Equal(entry.CertificateChain[0].Content, chain[0]) || !bytes.Equal(entry.CertificateChain[1].Content, chain[1]) {
+		t.Error("证书链不正确")
 	}
-	if _, err := readJKS(data, []byte("wrong-password")); err == nil {
+	if err := ks.Load(bytes.NewReader(data), []byte("wrong-password")); err == nil {
 		t.Error("口令错误时应校验失败")
 	}
-	if _, err := readJKS(data, []byte("secre")); err == nil {
-		t.Error("口令长度不同时摘要应不同")
+	if _, err := ks.GetPrivateKeyEntry("no-such-alias", []byte("secret")); err == nil {
+		t.Error("别名不存在时应返回错误")
 	}
+	if out, ok := keytool(t, "-list", "-keystore", writeTemp(t, data), "-storepass", "secret"); ok && !strings.Contains(out, "PrivateKeyEntry") {
+		t.Errorf("keytool 应能读取私钥条目，输出：%s", out)
+	}
+}
 
+func TestJKSTrustStore(t *testing.T) {
+	_, chain := material(t)
 	root, _ := x509.ParseCertificate(chain[2])
 	inter, _ := x509.ParseCertificate(chain[1])
-	trust, err := JKSTrustStore([]TrustEntry{{Alias: "root", Cert: root}, {Alias: "web", Cert: inter}}, []byte("secret"), testNow)
+	data, err := JKSTrustStore([]TrustEntry{{Alias: "root", Cert: root}, {Alias: "web", Cert: inter}}, []byte("secret"), testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err = readJKS(trust, []byte("secret"))
-	if err != nil || len(entries) != 2 || entries[1].tag != tagTrustedCert || entries[1].alias != "web" || !bytes.Equal(entries[1].cert, inter.Raw) {
-		t.Errorf("信任库不正确：%v %+v", err, entries)
+	ks := keystore.New()
+	if err := ks.Load(bytes.NewReader(data), []byte("secret")); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := ks.GetTrustedCertificateEntry("web")
+	if err != nil || !bytes.Equal(entry.Certificate.Content, inter.Raw) {
+		t.Errorf("信任库不正确：%v", err)
+	}
+	if out, ok := keytool(t, "-list", "-keystore", writeTemp(t, data), "-storepass", "secret"); ok && !strings.Contains(out, "web") {
+		t.Errorf("keytool 应能读取信任库，输出：%s", out)
 	}
 }
 
-// jksEntry 是读出的一个条目。
-type jksEntry struct {
-	tag       int
-	alias     string
-	key, cert []byte
-	chain     [][]byte
-}
-
-// readJKS 按 JKS 格式读回文件并校验口令，用于验证写出的格式正确。
-func readJKS(data []byte, password []byte) ([]jksEntry, error) {
-	if len(data) < 34 || binary.BigEndian.Uint32(data) != jksMagic || binary.BigEndian.Uint32(data[4:]) != jksVersion {
-		return nil, errors.New("不是 JKS 文件")
+// keytool 用 Java 的 keytool 读取文件；没有安装 Java 时返回 ok=false。
+func keytool(t *testing.T, args ...string) (out string, ok bool) {
+	t.Helper()
+	if _, err := exec.LookPath("keytool"); err != nil {
+		t.Log("没有安装 keytool，跳过")
+		return "", false
 	}
-	body, digest := data[:len(data)-20], data[len(data)-20:]
-	md := sha1.New()
-	md.Write(utf16be(password))
-	md.Write(whitener)
-	md.Write(body)
-	if !bytes.Equal(md.Sum(nil), digest) {
-		return nil, errors.New("口令校验失败")
-	}
-	r := bytes.NewReader(body)
-	r.Seek(12, 0)
-	entries := []jksEntry{}
-	count := int(binary.BigEndian.Uint32(body[8:12]))
-	for range count {
-		e := jksEntry{tag: int(binary.BigEndian.Uint32(readN(r, 4)))}
-		e.alias = string(readN(r, int(binary.BigEndian.Uint16(readN(r, 2)))))
-		readN(r, 8) // 创建时间
-		if e.tag == tagPrivateKey {
-			e.key = recoverKey(readN(r, int(binary.BigEndian.Uint32(readN(r, 4)))), password)
-			for n := int(binary.BigEndian.Uint32(readN(r, 4))); n > 0; n-- {
-				e.chain = append(e.chain, readN(r, int(binary.BigEndian.Uint32(readN(r, 4)))))
-			}
-		} else {
-			e.cert = readN(r, int(binary.BigEndian.Uint32(readN(r, 4))))
-		}
-		entries = append(entries, e)
-	}
-	return entries, nil
-}
-
-// recoverKey 解密 KeyProtector 保护的私钥。
-func recoverKey(data, password []byte) []byte {
-	var info keyInfo
-	if _, err := asn1.Unmarshal(data, &info); err != nil || !info.Algo.Algorithm.Equal(keyProtectorOID) {
-		panic("私钥条目格式不正确")
-	}
-	body := info.PrivateKey
-	salt, enc := body[:keySaltLen], body[keySaltLen:len(body)-20]
-	pw := utf16be(password)
-	digest := salt
-	md := sha1.New()
-	plain := make([]byte, len(enc))
-	for off := 0; off < len(enc); off += keySaltLen {
-		md.Reset()
-		md.Write(pw)
-		md.Write(digest)
-		digest = md.Sum(nil)
-		for i := 0; i < keySaltLen && off+i < len(enc); i++ {
-			plain[off+i] = enc[off+i] ^ digest[i]
-		}
-	}
-	return plain
-}
-
-func readN(r *bytes.Reader, n int) []byte {
-	b := make([]byte, n)
-	if _, err := r.Read(b); err != nil {
-		panic(err)
-	}
-	return b
+	return command(t, "keytool", args...), true
 }
 
 func TestFiles(t *testing.T) {
@@ -247,11 +202,14 @@ func writeTemp(t *testing.T, data []byte) string {
 	return path
 }
 
-func openssl(t *testing.T, args ...string) string {
+func openssl(t *testing.T, args ...string) string { return command(t, "openssl", args...) }
+
+// command 运行外部命令并返回输出。
+func command(t *testing.T, name string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("openssl", args...).CombinedOutput()
+	out, err := exec.Command(name, args...).CombinedOutput()
 	if err != nil {
-		t.Fatalf("openssl %s 失败：%v\n%s", strings.Join(args, " "), err, out)
+		t.Fatalf("%s %s 失败：%v\n%s", name, strings.Join(args, " "), err, out)
 	}
 	return string(out)
 }
