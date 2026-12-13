@@ -1,12 +1,12 @@
 package tlstest
 
 import (
-	"bytes"
 	"context"
 	"crypto"
 	"crypto/x509"
 	"encoding/pem"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +15,24 @@ import (
 )
 
 var now = time.Now()
+
+// logBuffer 收集服务日志；日志来自多个连接协程，读写都要加锁。
+type logBuffer struct {
+	mu    sync.Mutex
+	lines string
+}
+
+func (b *logBuffer) add(line string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.lines += line + "\n"
+}
+
+func (b *logBuffer) text() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.lines
+}
 
 // hierarchy 是测试用的根 CA、中间 CA 和各自的私钥。
 type hierarchy struct {
@@ -170,8 +188,8 @@ func TestMutualTLS(t *testing.T) {
 	h := newHierarchy(t)
 	serverPEM, serverKey, _ := h.issue(t, serverOptions())
 	clientPEM, clientKey, clientCert := h.issue(t, pki.Options{Subject: pki.Subject{CN: "client1"}, EKUs: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
-	var logs bytes.Buffer
-	log := func(line string) { logs.WriteString(line + "\n") }
+	logs := &logBuffer{}
+	log := func(line string) { logs.add(line) }
 	s := start(t, ServerOptions{CertPEM: serverPEM, KeyPEM: serverKey, ClientCAs: [][]byte{pki.EncodeCertificatePEM(h.root), pki.EncodeCertificatePEM(h.inter)}, Log: log})
 
 	if _, err := Connect(context.Background(), ClientOptions{URL: s.URL, Roots: h.roots()}); err == nil {
@@ -184,13 +202,13 @@ func TestMutualTLS(t *testing.T) {
 	}
 	// 握手日志在另一个 goroutine 中输出，等待片刻
 	for range 50 {
-		if strings.Contains(logs.String(), "客户端证书 client1") {
+		if strings.Contains(logs.text(), "客户端证书 client1") {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if !strings.Contains(logs.String(), "握手成功") || !strings.Contains(logs.String(), "客户端证书 client1") || !strings.Contains(logs.String(), "握手失败") {
-		t.Errorf("日志应记录握手成功、客户端证书和握手失败，实际：\n%s", logs.String())
+	if !strings.Contains(logs.text(), "握手成功") || !strings.Contains(logs.text(), "客户端证书 client1") || !strings.Contains(logs.text(), "握手失败") {
+		t.Errorf("日志应记录握手成功、客户端证书和握手失败，实际：\n%s", logs.text())
 	}
 
 	der, _ := pki.MarshalPrivateKey(parseKey(t, clientKey))
