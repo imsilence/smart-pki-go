@@ -124,7 +124,7 @@ func DecryptKey(data, password []byte) ([]byte, error) {
 // decryptKey 按（口令，盐，迭代次数，PRF）在 cache 中缓存派生出的密钥，避免同一命令中重复计算。
 func decryptKey(data, password []byte, cache map[string][]byte) ([]byte, error) {
 	wrong := func(err error) ([]byte, error) {
-		if errors.Is(err, store.ErrWrongPassphrase) || isAsn1Error(err) {
+		if errors.Is(err, store.ErrWrongPassphrase) || errors.Is(err, errPadding) || isAsn1Error(err) {
 			return nil, store.ErrWrongPassphrase
 		}
 		return nil, err
@@ -181,6 +181,8 @@ func decryptKey(data, password []byte, cache map[string][]byte) ([]byte, error) 
 	}
 	return plain, nil
 }
+
+var errPadding = errors.New("填充无效")
 
 func isAsn1Error(err error) bool {
 	var structural asn1.StructuralError
@@ -266,11 +268,11 @@ func pad(data []byte, size int) []byte {
 func unpad(data []byte) ([]byte, error) {
 	n := int(data[len(data)-1])
 	if n == 0 || n > len(data) {
-		return nil, errors.New("填充无效")
+		return nil, errPadding
 	}
 	for _, b := range data[len(data)-n:] {
 		if int(b) != n {
-			return nil, errors.New("填充无效")
+			return nil, errPadding
 		}
 	}
 	return data[:len(data)-n], nil

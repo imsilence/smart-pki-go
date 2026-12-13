@@ -32,10 +32,11 @@ const passphraseHelp = "私钥口令文件（--protect，或目录中没有口�
 
 // env 是一次命令执行的环境：命令、根目录、输出和已经获取的口令。
 type env struct {
-	cmd        *cobra.Command
-	root       string
-	out        io.Writer
-	passphrase []byte // 由 --passphrase-file、环境变量或终端输入得到
+	cmd          *cobra.Command
+	root         string
+	out          io.Writer
+	passphrase   []byte          // 由 --passphrase-file、环境变量或终端输入得到
+	localSerials map[string]bool // 根目录中签发的证书序列号，用于在输出中标注
 }
 
 func newEnv(cmd *cobra.Command) *env {
@@ -117,7 +118,7 @@ func (e *env) loadKey(path string) (crypto.Signer, error) {
 				return nil, err
 			}
 		}
-		der, err := dirstore.DecryptKey(block.Bytes, e.passphrase)
+		der, err := dirstore.DecryptKey(data, e.passphrase)
 		if err != nil {
 			return nil, fmt.Errorf("解密私钥 %s 失败：%w", path, err)
 		}

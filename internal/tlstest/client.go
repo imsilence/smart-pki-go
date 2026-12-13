@@ -33,13 +33,13 @@ type ClientOptions struct {
 
 // Result 是一次连接的结果。
 type Result struct {
-	Verified bool                // 是否通过了证书验证
-	Reason   string              // 没有通过验证的原因；Verified 为 true 时为空
-	Chain    []*x509.Certificate // 服务器返回的证书链，第一张是服务器证书
-	Version  string              // 协议版本
-	Cipher   string              // 加密套件
-	Status   string              // HTTP 状态，例如 200 OK
-	Body     string              // 响应正文的开头部分
+	Verified bool                `json:"verified"` // 是否通过了证书验证
+	Reason   string              `json:"reason"`   // 没有通过验证的原因；Verified 为 true 时为空
+	Chain    []*x509.Certificate `json:"-"`        // 服务器返回的证书链，第一张是服务器证书
+	Version  string              `json:"version"`  // 协议版本
+	Cipher   string              `json:"cipher"`   // 加密套件
+	Status   string              `json:"status"`   // HTTP 状态，例如 200 OK
+	Body     string              `json:"body"`     // 响应正文
 }
 
 // Connect 连接 HTTPS 服务并验证服务器证书。

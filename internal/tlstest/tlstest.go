@@ -38,7 +38,7 @@ func splitChain(certPEM, chainPEM []byte) (*x509.Certificate, []*x509.Certificat
 // loadKey 解析私钥；私钥受保护时用 passphrase 解密。
 func loadKey(keyPEM, passphrase []byte) (crypto.Signer, error) {
 	if block, _ := pem.Decode(keyPEM); block != nil && block.Type == "ENCRYPTED PRIVATE KEY" {
-		der, err := dirstore.DecryptKey(block.Bytes, passphrase)
+		der, err := dirstore.DecryptKey(keyPEM, passphrase)
 		if err != nil {
 			return nil, err
 		}

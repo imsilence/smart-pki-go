@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -23,22 +22,11 @@ func certSerial(t *testing.T, path string) string {
 // run 执行一条命令，返回退出码和标准输出；env 是命令执行期间的环境变量（空值表示删除）。
 func run(t *testing.T, root string, env map[string]string, args ...string) (int, string) {
 	t.Helper()
-	for k, v := range env {
-		t.Setenv(k, v)
-		if v == "" {
-			os.Unsetenv(k)
-		}
-	}
-	var out, errOut bytes.Buffer
-	cmd := newRootCmd("test")
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs(args)
-	code := runRoot(cmd, &errOut)
+	code, out, errOut := runAll(t, root, env, args...)
 	if code != 0 {
-		t.Logf("exit %d: %s", code, errOut.String())
+		t.Logf("exit %d: %s", code, errOut)
 	}
-	return code, out.String()
+	return code, out
 }
 
 // mustRun 要求命令成功。

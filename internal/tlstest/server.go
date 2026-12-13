@@ -167,3 +167,6 @@ func (s *Server) handler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	fmt.Fprintln(w, strings.Join(lines, "\n"))
 }
+
+// Certificate 返回服务器证书。
+func (s *Server) Certificate() *x509.Certificate { return s.cert }

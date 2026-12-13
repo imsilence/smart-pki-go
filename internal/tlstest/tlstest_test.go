@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto"
 	"crypto/x509"
-	"encoding/pem"
 	"strings"
 	"sync"
 	"testing"
@@ -216,7 +215,7 @@ func TestMutualTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o.KeyPEM = encodeEncryptedKey(enc)
+	o.KeyPEM = enc
 	o.Passphrase = []byte("key-pass")
 	if res := connect(t, s, o); !res.Verified || !strings.Contains(res.Body, clientCert.Subject.CommonName) {
 		t.Errorf("受保护的私钥应能用口令解开并使用，实际 %+v", res)
@@ -267,6 +266,3 @@ func firstCert(t *testing.T, certPEM []byte) *x509.Certificate {
 }
 
 // encodeEncryptedKey 把加密后的私钥编码为 PEM。
-func encodeEncryptedKey(der []byte) []byte {
-	return pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: der})
-}
