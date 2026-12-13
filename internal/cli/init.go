@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -78,7 +79,7 @@ func printIssued(w io.Writer, kind, ref string, cert *x509.Certificate, truncate
 	if truncated {
 		fmt.Fprintln(w, "提示：有效期超过签发者，已截断到签发者的到期时间")
 	}
-	if len(cert.ExtKeyUsage) > 0 && cert.NotAfter.Sub(cert.NotBefore) > 825*24*time.Hour {
+	if slices.Contains(cert.ExtKeyUsage, x509.ExtKeyUsageServerAuth) && cert.NotAfter.Sub(cert.NotBefore) > 825*24*time.Hour {
 		fmt.Fprintln(w, "提示：macOS 和 iOS 不接受有效期超过 825 天的 TLS 服务器证书，需要在这类设备上访问时请加 --days 398")
 	}
 }

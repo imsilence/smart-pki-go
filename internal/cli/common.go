@@ -44,9 +44,9 @@ func newEnv(cmd *cobra.Command) *env {
 	return &env{cmd: cmd, root: root, out: cmd.OutOrStdout()}
 }
 
-// rootGiven 表示使用者显式给出了 --root。
+// rootGiven 表示使用者显式给出了 --root 或环境变量。
 func (e *env) rootGiven() bool {
-	return e.cmd.Flags().Changed("root")
+	return e.cmd.Flags().Changed("root") || os.Getenv(EnvRoot) != ""
 }
 
 // open 打开根目录。create 为 true 时目录不存在就创建；否则要求已经初始化。

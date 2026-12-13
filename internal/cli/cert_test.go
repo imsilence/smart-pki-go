@@ -433,3 +433,18 @@ func TestNamesAreGloballyUnique(t *testing.T) {
 		t.Error("重名时 list 应报错")
 	}
 }
+
+func TestEnvRootRefAndValidityHint(t *testing.T) {
+	root := setup(t)
+	env := map[string]string{EnvRoot: root}
+	mustRun(t, root, env, "cert", "issue", "--name", "web", "--issuer", "dev-issuer")
+	if out := mustRun(t, root, env, "cert", "verify", "--cert", "web"); !strings.Contains(out, "验证通过") {
+		t.Errorf("只给出环境变量时 --cert 也应按根目录中的引用解析：%s", out)
+	}
+	if out := mustRun(t, root, nil, "cert", "issue", "--root", root, "--name", "cli", "--eku", "client"); strings.Contains(out, "825") {
+		t.Errorf("客户端证书不应提示 825 天的限制：%s", out)
+	}
+	if out := mustRun(t, root, nil, "cert", "issue", "--root", root, "--name", "srv"); !strings.Contains(out, "825") {
+		t.Errorf("有效期超过 825 天的服务器证书应给出提示：%s", out)
+	}
+}
