@@ -21,7 +21,10 @@ const (
 
 // Subject 是证书主题中可设置的字段。
 type Subject struct {
-	CN, Org, OU, Country string
+	CN      string `json:"cn"`
+	Org     string `json:"o,omitempty"`
+	OU      string `json:"ou,omitempty"`
+	Country string `json:"c,omitempty"`
 }
 
 // Name 把主题转换为 pkix.Name，只写入给出的字段。
@@ -48,6 +51,7 @@ type Options struct {
 	EKUs       []x509.ExtKeyUsage
 	KeyUsage   x509.KeyUsage // 终端证书的密钥用途；0 表示按密钥类型选择
 	IsCA       bool
+	IsRoot     bool          // 根 CA：默认有效期更长，不带 CRL 分发点
 	MaxPathLen *int          // 仅中间 CA；nil 表示不限制
 	Days       int           // 0 表示使用默认年数
 	Backdate   time.Duration // 生效时间比当前时间提前的时长
@@ -95,8 +99,8 @@ func CreateRoot(o Options, keySpec string, now time.Time) (cert *x509.Certificat
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	o.IsCA = true
-	o.SANs, o.EKUs, o.MaxPathLen = nil, nil, nil
+	o.IsCA, o.IsRoot = true, true
+	o.SANs, o.EKUs, o.CRLURL, o.MaxPathLen = nil, nil, "", nil
 	cert, der, _, err = Sign(o, Issuer{Key: key}, key.Public(), now)
 	return cert, der, key, err
 }
@@ -138,7 +142,7 @@ func template(o Options, pub crypto.PublicKey, now time.Time, issuerCert *x509.C
 		}
 		tmpl.ExtKeyUsage = o.EKUs
 	}
-	if o.CRLURL != "" && issuerCert != nil {
+	if o.CRLURL != "" && issuerCert != nil && !o.IsRoot {
 		tmpl.CRLDistributionPoints = []string{o.CRLURL}
 	}
 	if issuerCert != nil {
@@ -153,7 +157,10 @@ func (o Options) NotAfter(notBefore, now time.Time) time.Time {
 		return now.AddDate(0, 0, o.Days)
 	}
 	years := LeafYears
-	if o.IsCA {
+	switch {
+	case o.IsRoot:
+		years = RootYears
+	case o.IsCA:
 		years = IntermediateYears
 	}
 	return notBefore.AddDate(years, 0, 0)

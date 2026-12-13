@@ -32,10 +32,15 @@ type entry struct {
 	caPath     []string // 所在 CA 的引用路径；根 CA 下为 nil
 }
 
-// ref 返回条目的引用：CA 为引用路径，证书和 CSR 为名称。
+// ref 返回条目的完整引用：CA 为引用路径，证书为“签发者路径/名称”，CSR 为名称。
 func (e entry) ref() string {
-	if e.kind == kindCA {
+	switch e.kind {
+	case kindCA:
 		return caRef(e.caPath)
+	case kindCert:
+		if issuer := caRef(e.caPath); issuer != "." {
+			return issuer + "/" + e.name
+		}
 	}
 	return e.name
 }

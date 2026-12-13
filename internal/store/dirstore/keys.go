@@ -292,15 +292,15 @@ type keyMaterial struct {
 //     无法获得口令时 DER 为 nil，不报错。
 func (s *Store) loadKey(dir, base string, allowPrompt bool) (keyMaterial, error) {
 	plainPath, encPath, passPath := keyPaths(dir, base)
-	plain, err := os.ReadFile(plainPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return keyMaterial{}, err
+	plain, plainErr := os.ReadFile(plainPath)
+	if plainErr != nil && !errors.Is(plainErr, os.ErrNotExist) {
+		return keyMaterial{}, plainErr
 	}
 	pass, err := readPassphrase(passPath)
 	if err != nil {
 		return keyMaterial{}, err
 	}
-	if err == nil {
+	if plainErr == nil {
 		block, _ := pem.Decode(plain)
 		if block == nil || block.Type != "PRIVATE KEY" {
 			return keyMaterial{}, fmt.Errorf("%s 不是 PKCS#8 私钥", plainPath)

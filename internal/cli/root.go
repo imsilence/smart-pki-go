@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -63,6 +64,7 @@ func newRootCmd(version string) *cobra.Command {
 	root.PersistentFlags().String("root", defaultRoot(), "根目录（也可用环境变量 "+EnvRoot+" 指定）")
 	root.PersistentFlags().String("passphrase-file", "", "从文件读取私钥口令（也可用环境变量 SMART_PKI_PASSPHRASE）")
 
+	root.AddCommand(newInitCmd(), newCACmd(), newListCmd(), newCertCmd())
 	root.AddCommand(&cobra.Command{
 		Use:   "version",
 		Short: "输出版本号",
@@ -77,16 +79,35 @@ func newRootCmd(version string) *cobra.Command {
 
 // Execute 运行命令行，返回进程退出码。
 func Execute(version string) int {
-	root := newRootCmd(version)
-	if err := root.Execute(); err != nil {
-		var usage *usageError
-		if errors.As(err, &usage) {
-			fmt.Fprintln(os.Stderr, "参数错误：", usage.err)
-			fmt.Fprintln(os.Stderr, "执行 smart-pki <命令> --help 查看用法")
-			return exitUsage
-		}
-		fmt.Fprintln(os.Stderr, "错误：", err)
-		return exitError
+	return exitCode(os.Stderr, newRootCmd(version).Execute())
+}
+
+// exitCode 把命令返回的错误转换为退出码。
+func exitCode(w io.Writer, err error) int {
+	if err == nil {
+		return exitOK
 	}
-	return exitOK
+	var usage *usageError
+	if errors.As(err, &usage) {
+		fmt.Fprintln(w, "参数错误：", usage.err)
+		fmt.Fprintln(w, "执行 smart-pki <命令> --help 查看用法")
+		return exitUsage
+	}
+	var found *foundError
+	if errors.As(err, &found) {
+		fmt.Fprintln(w, found.msg)
+		return exitVerified
+	}
+	fmt.Fprintln(w, "错误：", err)
+	return exitError
+}
+
+// foundError 表示 check 发现了临期项：命令正常结束，但退出码为 1。
+type foundError struct{ msg string }
+
+func (e *foundError) Error() string { return e.msg }
+
+// runRoot 执行根命令并返回退出码，供测试使用。
+func runRoot(root *cobra.Command, stderr io.Writer) int {
+	return exitCode(stderr, root.Execute())
 }

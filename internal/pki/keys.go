@@ -153,3 +153,13 @@ func ParseCertificates(data []byte) ([]*x509.Certificate, error) {
 func EncodeCertificatePEM(cert *x509.Certificate) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
 }
+
+// PublicKeysEqual 报告两个公钥是否是同一把密钥。
+func PublicKeysEqual(a, b crypto.PublicKey) bool {
+	da, err := x509.MarshalPKIXPublicKey(a)
+	if err != nil {
+		return false
+	}
+	db, err := x509.MarshalPKIXPublicKey(b)
+	return err == nil && bytes.Equal(da, db)
+}

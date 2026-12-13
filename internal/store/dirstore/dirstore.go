@@ -186,7 +186,7 @@ func (s *Store) CertKey(ref string) ([]byte, error) {
 }
 
 func (s *Store) loadCert(e entry) (*store.CertRecord, error) {
-	rec := &store.CertRecord{Ref: e.name, Name: e.name, Issuer: caRef(e.caPath)}
+	rec := &store.CertRecord{Ref: e.ref(), Name: e.name, Issuer: caRef(e.caPath)}
 	if der, err := readPEMFirst(filepath.Join(e.dir, e.name+".crt")); err == nil {
 		if rec.Current, err = store.InfoFromDER(der); err != nil {
 			return nil, fmt.Errorf("解析 %s 失败：%w", filepath.Join(e.dir, e.name+".crt"), err)
@@ -223,11 +223,11 @@ func (s *Store) Pending(name string) (*store.PendingRecord, error) {
 	return &store.PendingRecord{Name: name, CSR: csr, HasKey: km.HasKey, PrivateKey: km.DER, Protected: km.Protected}, nil
 }
 
-func (s *Store) PendingAll() ([]*store.PendingRecord, error) {
+func (s *Store) PendingAll() ([]store.PendingRecord, error) {
 	if err := s.refresh(); err != nil {
 		return nil, err
 	}
-	out := []*store.PendingRecord{}
+	out := []store.PendingRecord{}
 	for _, e := range s.index.pendings {
 		csr, err := os.ReadFile(filepath.Join(e.dir, e.name+".csr"))
 		if err != nil {
@@ -237,7 +237,7 @@ func (s *Store) PendingAll() ([]*store.PendingRecord, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, &store.PendingRecord{Name: e.name, CSR: csr, HasKey: hasKey, Protected: protected})
+		out = append(out, store.PendingRecord{Name: e.name, CSR: csr, HasKey: hasKey, Protected: protected})
 	}
 	return out, nil
 }

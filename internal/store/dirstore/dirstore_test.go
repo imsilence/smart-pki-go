@@ -137,7 +137,7 @@ func TestLayout(t *testing.T) {
 	if err != nil || len(certs) != 1 {
 		t.Fatalf("Certs 应返回 1 个，实际 %d（%v）", len(certs), err)
 	}
-	if certs[0].Issuer != "web" || certs[0].Ref != "server1" || !certs[0].HasCurrent() {
+	if certs[0].Issuer != "web" || certs[0].Ref != "web/server1" || !certs[0].HasCurrent() {
 		t.Errorf("证书记录不正确：%+v", certs[0])
 	}
 	if _, err := s.Cert("server1"); err != nil {
