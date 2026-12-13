@@ -118,7 +118,7 @@ func EncryptKey(der, password []byte) ([]byte, error) {
 
 // DecryptKey 解密加密的 PKCS#8 私钥，返回 PKCS#8 DER。口令错误时返回 store.ErrWrongPassphrase。
 func DecryptKey(data, password []byte) ([]byte, error) {
-	return decryptKey(data, password, nil)
+	return decryptKey(data, password, map[string][]byte{})
 }
 
 // decryptKey 按（口令，盐，迭代次数，PRF）在 cache 中缓存派生出的密钥，避免同一命令中重复计算。
