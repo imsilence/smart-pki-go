@@ -21,7 +21,7 @@ func newCertCmd() *cobra.Command {
 		Short: "管理终端证书：生成、签发、导入、续签、验证、吊销、删除",
 		Args:  cobra.NoArgs,
 	}
-	cmd.AddCommand(newCertGenCmd(), newCertIssueCmd(), newCertImportCmd(), newCertRenewCmd(), newCertVerifyCmd(), newCertCheckCmd(), newCertDeleteCmd())
+	cmd.AddCommand(newCertGenCmd(), newCertIssueCmd(), newCertImportCmd(), newCertRenewCmd(), newCertRevokeCmd(), newCertVerifyCmd(), newCertCheckCmd(), newCertDeleteCmd())
 	cmd.AddCommand(newCertListCmd(), newShowCmds()[1])
 	return cmd
 }
@@ -499,7 +499,7 @@ func newCertCheckCmd() *cobra.Command {
 				return err
 			}
 			if len(rows) > 0 {
-				return &foundError{fmt.Sprintf("%d 项将在 %s 内到期", len(rows), within)}
+				return &foundError{fmt.Sprintf("%d 项将在 %s 内到期", len(rows), stringFlag(cmd, "within"))}
 			}
 			fmt.Fprintln(e.out, "没有临期项")
 			return nil
@@ -525,17 +525,33 @@ func newCertDeleteCmd() *cobra.Command {
 			if ref == "" {
 				return usagef("必须用 --cert 指定证书")
 			}
-			kind := "证书"
-			if _, err := st.Cert(ref); err != nil {
+			kind, needRevoke := "证书", false
+			cert, err := st.Cert(ref)
+			switch {
+			case err == nil:
+				needRevoke = cert.Current.DER != nil
+			default:
 				if _, perr := st.Pending(ref); perr != nil {
 					return certRefError(st, ref, err)
 				}
 				kind = "待签发的 CSR"
 			}
-			if !confirm(e, fmt.Sprintf("删除%s %s（私钥会一并删除，无法恢复）？", kind, ref), boolFlag(cmd, "yes")) {
+			note := ""
+			if needRevoke {
+				note = "；尚未吊销，会先吊销并更新签发 CA 的 CRL"
+			}
+			if !confirm(e, fmt.Sprintf("删除%s %s（私钥会一并删除，无法恢复%s）？", kind, ref, note), boolFlag(cmd, "yes")) {
 				return errors.New("已取消")
 			}
-			if err := st.MarkDeleted(ref, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			if needRevoke {
+				if err := st.RevokeCert(ref, nil, store.RevokedInfo{Serial: cert.Current.Serial, RevokedAt: time.Now()}); err != nil {
+					return err
+				}
+				if err := regenCRL(e, st, cert.Issuer); err != nil {
+					return err
+				}
+			}
+			if err := st.MarkDeleted(ref, time.Now().Format("20060102-150405")); err != nil {
 				return err
 			}
 			fmt.Fprintf(e.out, "已删除%s %s\n", kind, ref)

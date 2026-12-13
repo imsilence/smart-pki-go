@@ -105,7 +105,7 @@ func scanCA(ix *index, dir string, path []string) error {
 			ix.deleted = append(ix.deleted, describe(full, kindCert, name[:strings.LastIndex(strings.TrimSuffix(name, deletedSuffix), ".")]+".crt"))
 			continue
 		}
-		if fileExists(filepath.Join(full, name+".crt")) {
+		if fileExists(filepath.Join(full, name+".crt")) || fileExists(filepath.Join(full, "archive")) {
 			ix.certs = append(ix.certs, entry{kind: kindCert, name: name, dir: full, caPath: path})
 		}
 	}

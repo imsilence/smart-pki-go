@@ -307,6 +307,10 @@ func collectRows(st store.Store, types []string, issuer string, archived, withDe
 		}
 	}
 
+	if err := checkUniqueNames(rows); err != nil {
+		return nil, err
+	}
+
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Type != rows[j].Type {
 			return typeOrder(rows[i].Type) < typeOrder(rows[j].Type)
@@ -314,6 +318,27 @@ func collectRows(st store.Store, types []string, issuer string, archived, withDe
 		return rows[i].Name < rows[j].Name
 	})
 	return rows, nil
+}
+
+// checkUniqueNames 报告名称是否全局唯一；目录被手工改动后可能出现重名。
+func checkUniqueNames(rows []listRow) error {
+	refs := map[string][]string{}
+	for _, r := range rows {
+		if r.Status != statusDeleted {
+			refs[r.Name] = append(refs[r.Name], r.Ref)
+		}
+	}
+	var dup []string
+	for name, list := range refs {
+		if len(list) > 1 {
+			dup = append(dup, fmt.Sprintf("%s（%s）", name, strings.Join(list, "、")))
+		}
+	}
+	sort.Strings(dup)
+	if len(dup) > 0 {
+		return fmt.Errorf("目录中存在重名的条目，请先处理：%s", strings.Join(dup, "；"))
+	}
+	return nil
 }
 
 // underFilter 报告签发者 ref 是否满足 --issuer 过滤。

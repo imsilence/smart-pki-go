@@ -109,6 +109,15 @@ func newCARenewCmd() *cobra.Command {
 			if err := st.RenewCA(ref, version, km, chains); err != nil {
 				return err
 			}
+			// 续签前有 CRL 的 CA，用新版本重新生成 ca.crl。
+			for _, c := range rec.CRLs {
+				if c.IssuerSerial == nil {
+					if err := regenCRL(e, st, ref); err != nil {
+						return err
+					}
+					break
+				}
+			}
 			printIssued(e.out, kind, ref, cert, truncated)
 			if cross != nil {
 				if err := st.WriteRootCross(cross[0].Raw); err != nil {
@@ -264,10 +273,34 @@ func newCADeleteCmd() *cobra.Command {
 			if len(names) > 0 {
 				return fmt.Errorf("%s 之下还有 %d 张证书（%s），请先用 cert delete 删除", ref, len(names), strings.Join(names, "、"))
 			}
-			if !confirm(e, fmt.Sprintf("删除中间 CA %s 及其私钥？", ref), boolFlag(cmd, "yes")) {
+			ca, err := st.CA(ref)
+			if err != nil {
+				return err
+			}
+			needRevoke := false
+			if ca.Current.DER != nil {
+				parent, err := st.CA(parentRef(ref))
+				if err != nil {
+					return err
+				}
+				needRevoke = !isRevoked(parent, ca.Current.Serial)
+			}
+			note := ""
+			if needRevoke {
+				note = "；尚未吊销，会先由上级 CA 吊销并更新其 CRL"
+			}
+			if !confirm(e, fmt.Sprintf("删除中间 CA %s 及其私钥%s？", ref, note), boolFlag(cmd, "yes")) {
 				return errors.New("已取消")
 			}
-			if err := st.MarkDeleted(ref, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			if needRevoke {
+				if err := st.RevokeCA(ref, store.RevokedInfo{Serial: ca.Current.Serial, RevokedAt: time.Now()}); err != nil {
+					return err
+				}
+				if err := regenCRL(e, st, parentRef(ref)); err != nil {
+					return err
+				}
+			}
+			if err := st.MarkDeleted(ref, time.Now().Format("20060102-150405")); err != nil {
 				return err
 			}
 			fmt.Fprintf(e.out, "已删除中间 CA %s\n", ref)

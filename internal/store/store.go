@@ -166,6 +166,7 @@ type Store interface {
 	RenewCert(ref string, version CertInfo, key KeyMaterial, chainPEM []byte) error
 	// RevokeCert 写入吊销记录；serial 为 nil 表示当前版本，此时把当前版本的文件移入 archive/。
 	RevokeCert(certRef string, serial *big.Int, info RevokedInfo) error
+	RevokeCA(caRef string, info RevokedInfo) error
 	WriteCRL(caRef string, crlDER []byte) error
 	MarkDeleted(ref string, timestamp string) error
 

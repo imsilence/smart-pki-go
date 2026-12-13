@@ -418,3 +418,32 @@ func (t *tx) caDirs(root string) []string {
 	sort.Strings(dirs)
 	return dirs
 }
+
+// RevokeCA 由上级 CA 吊销一个中间 CA：在上级 CA 的 revoked/ 下写入记录。
+func (s *Store) RevokeCA(caRef string, info store.RevokedInfo) error {
+	if err := s.refresh(); err != nil {
+		return err
+	}
+	path, err := pki.ParseCARef(caRef)
+	if err != nil {
+		return err
+	}
+	if len(path) == 0 {
+		return errors.New("根 CA 不能吊销")
+	}
+	parent, err := s.index.ca(path[:len(path)-1])
+	if err != nil {
+		return err
+	}
+	record, err := json.MarshalIndent(revokedRecord{
+		Serial:    serialHex(info.Serial),
+		RevokedAt: info.RevokedAt.UTC().Format(time.RFC3339),
+		Reason:    info.Reason,
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return s.update(func(t *tx) error {
+		return t.set(filepath.Join(parent.dir, "revoked", serialHex(info.Serial)+".json"), append(record, '\n'), 0644)
+	})
+}
