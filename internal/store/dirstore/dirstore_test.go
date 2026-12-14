@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/x509"
+	"encoding/asn1"
+	"encoding/pem"
 	"errors"
 	"os"
 	"os/exec"
@@ -12,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"crypto/x509/pkix"
 	"github.com/imsilence/smart-pki-go/internal/pki"
 	"github.com/imsilence/smart-pki-go/internal/store"
 )
@@ -330,4 +333,90 @@ func readPEM(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return der
+}
+
+// 工具写出的加密私钥必须能被 openssl 打开，openssl 写出的也必须能被工具解开。
+func TestEncryptedKeyIsStandard(t *testing.T) {
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("环境中没有 openssl")
+	}
+	der := mustRootKey(t)
+	pass := "口令-pass"
+	enc, err := EncryptKey(der, []byte(pass))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	keyPath, passPath := filepath.Join(dir, "k.enc"), filepath.Join(dir, "pass")
+	if err := os.WriteFile(keyPath, enc, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(passPath, []byte(pass), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := openssl(t, "pkey", "-in", keyPath, "-passin", "file:"+passPath)
+	if !strings.Contains(out, "PRIVATE KEY") {
+		t.Fatalf("openssl pkey 输出不符合预期：%s", out)
+	}
+
+	// 早期版本把 PBES2 的参数错误地包在 [0] 里，这种文件也要能解开。
+	got, err := DecryptKey(oldFormatKey(t, enc), []byte(pass))
+	if err != nil || !bytes.Equal(got, der) {
+		t.Fatalf("解开旧格式的加密私钥：%v", err)
+	}
+}
+
+type (
+	oldAlgo struct {
+		Algorithm  asn1.ObjectIdentifier
+		Parameters asn1.RawValue `asn1:"explicit,tag:0"`
+	}
+	oldPBKDF2 struct {
+		Salt       []byte
+		Iterations int
+		PRF        pkix.AlgorithmIdentifier `asn1:"explicit,optional,tag:0"`
+	}
+	// 旧版本的 PBKDF2 参数
+	oldPBES2 struct {
+		KDF oldAlgo          `asn1:"explicit,tag:0"`
+		Enc encryptionScheme `asn1:"explicit,tag:1"`
+	}
+	oldInfo struct {
+		Algo          oldAlgo
+		EncryptedData []byte
+	}
+)
+
+// oldFormatKey 按早期版本的写法重新编码加密私钥：算法参数带 [0]、[1] 标签。
+func oldFormatKey(t *testing.T, pemBytes []byte) []byte {
+	t.Helper()
+	block, _ := pem.Decode(pemBytes)
+	var info encryptedPrivateKeyInfo
+	if _, err := asn1.Unmarshal(block.Bytes, &info); err != nil {
+		t.Fatal(err)
+	}
+	var params pbes2Params
+	if _, err := asn1.Unmarshal(info.Algo.Parameters.FullBytes, &params); err != nil {
+		t.Fatal(err)
+	}
+	var kdf pbkdf2Params
+	if _, err := asn1.Unmarshal(params.KDF.Parameters.FullBytes, &kdf); err != nil {
+		t.Fatal(err)
+	}
+	p := oldPBES2{KDF: oldAlgo{oidPBKDF2, rawValue(mustMarshal(t, kdf))}, Enc: params.Enc}
+	old := oldInfo{Algo: oldAlgo{oidPBES2, rawValue(mustMarshal(t, p))}, EncryptedData: info.EncryptedData}
+	der, err := asn1.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: der})
+}
+
+func mustMarshal(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := asn1.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

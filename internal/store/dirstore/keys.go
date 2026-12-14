@@ -58,8 +58,15 @@ var (
 )
 
 type encryptedPrivateKeyInfo struct {
-	Algo          pkix.AlgorithmIdentifier
+	Algo          algorithmIdentifier
 	EncryptedData []byte
+}
+
+// algorithmIdentifier 与 pkix.AlgorithmIdentifier 相同，但 Parameters 不带 [0] 标签：
+// AlgorithmIdentifier 的参数按 ASN.1 类型直接放入，例如 PBES2 的参数是 SEQUENCE。
+type algorithmIdentifier struct {
+	Algorithm  asn1.ObjectIdentifier
+	Parameters asn1.RawValue `asn1:"optional"`
 }
 
 type encryptionScheme struct {
@@ -70,12 +77,13 @@ type encryptionScheme struct {
 type pbkdf2Params struct {
 	Salt       []byte
 	Iterations int
-	PRF        pkix.AlgorithmIdentifier `asn1:"explicit,optional,tag:0"`
+	PRF        pkix.AlgorithmIdentifier `asn1:"optional"`
 }
 
+// pbes2Params 是 PBES2 的参数：两个 AlgorithmIdentifier 直接放在 SEQUENCE 中，不带标签。
 type pbes2Params struct {
-	KDF pkix.AlgorithmIdentifier `asn1:"explicit,tag:0"`
-	Enc encryptionScheme         `asn1:"explicit,tag:1"`
+	KDF algorithmIdentifier
+	Enc encryptionScheme
 }
 
 // EncryptKey 用口令加密 PKCS#8 私钥，返回加密的 PKCS#8 PEM。
@@ -95,19 +103,19 @@ func EncryptKey(der, password []byte) ([]byte, error) {
 	block, _ := aes.NewCipher(key)
 	cipher.NewCBCEncrypter(block, iv).CryptBlocks(data, data)
 
-	kdfParams, err := asn1.Marshal(pbkdf2Params{Salt: salt, Iterations: pbkdf2Iterations, PRF: pkix.AlgorithmIdentifier{Algorithm: oidHMACSHA256}})
+	kdfParams, err := asn1.Marshal(pbkdf2Params{Salt: salt, Iterations: pbkdf2Iterations, PRF: pkix.AlgorithmIdentifier{Algorithm: oidHMACSHA256, Parameters: asn1.NullRawValue}})
 	if err != nil {
 		return nil, err
 	}
 	params, err := asn1.Marshal(pbes2Params{
-		KDF: pkix.AlgorithmIdentifier{Algorithm: oidPBKDF2, Parameters: rawValue(kdfParams)},
+		KDF: algorithmIdentifier{Algorithm: oidPBKDF2, Parameters: rawValue(kdfParams)},
 		Enc: encryptionScheme{OID: oidAES256CBC, IV: iv},
 	})
 	if err != nil {
 		return nil, err
 	}
 	info, err := asn1.Marshal(encryptedPrivateKeyInfo{
-		Algo:          pkix.AlgorithmIdentifier{Algorithm: oidPBES2, Parameters: rawValue(params)},
+		Algo:          algorithmIdentifier{Algorithm: oidPBES2, Parameters: rawValue(params)},
 		EncryptedData: data,
 	})
 	if err != nil {
@@ -140,24 +148,35 @@ func decryptKey(data, password []byte, cache map[string][]byte) ([]byte, error) 
 	if !info.Algo.Algorithm.Equal(oidPBES2) {
 		return nil, fmt.Errorf("不支持的私钥加密方式 %s，只支持 PBES2", info.Algo.Algorithm)
 	}
-	var params pbes2Params
-	if _, err := asn1.Unmarshal(info.Algo.Parameters.FullBytes, &params); err != nil {
+	// 早期版本把 KDF 和加密算法分别包在 [0]、[1] 中，读取时两种写法都接受。
+	var raw struct {
+		KDF, EncDER asn1.RawValue
+	}
+	if _, err := asn1.Unmarshal(unwrapped(info.Algo.Parameters), &raw); err != nil {
 		return nil, err
 	}
-	if !params.KDF.Algorithm.Equal(oidPBKDF2) {
+	var kdf algorithmIdentifier
+	if _, err := asn1.Unmarshal(unwrapped(raw.KDF), &kdf); err != nil {
+		return nil, err
+	}
+	if !kdf.Algorithm.Equal(oidPBKDF2) {
 		return nil, errors.New("不支持的密钥派生函数，只支持 PBKDF2")
 	}
-	salt, iterations, prf, err := parsePBKDF2(params.KDF.Parameters.FullBytes)
+	salt, iterations, prf, err := parsePBKDF2(unwrapped(kdf.Parameters))
 	if err != nil {
+		return nil, err
+	}
+	var enc encryptionScheme
+	if _, err := asn1.Unmarshal(unwrapped(raw.EncDER), &enc); err != nil {
 		return nil, err
 	}
 	newHash, ok := prfs[prf.String()]
 	if !ok {
 		return nil, fmt.Errorf("不支持的 PRF %s", prf)
 	}
-	spec, ok := ciphers[params.Enc.OID.String()]
+	spec, ok := ciphers[enc.OID.String()]
 	if !ok {
-		return nil, fmt.Errorf("不支持的加密算法 %s", params.Enc.OID)
+		return nil, fmt.Errorf("不支持的加密算法 %s", enc.OID)
 	}
 	key, err := deriveKey(cache, newHash, password, salt, iterations, spec.keyLen)
 	if err != nil {
@@ -167,11 +186,11 @@ func decryptKey(data, password []byte, cache map[string][]byte) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	if len(info.EncryptedData) == 0 || len(info.EncryptedData)%bc.BlockSize() != 0 || len(params.Enc.IV) != bc.BlockSize() {
+	if len(info.EncryptedData) == 0 || len(info.EncryptedData)%bc.BlockSize() != 0 || len(enc.IV) != bc.BlockSize() {
 		return nil, store.ErrWrongPassphrase
 	}
 	plain := make([]byte, len(info.EncryptedData))
-	cipher.NewCBCDecrypter(bc, params.Enc.IV).CryptBlocks(plain, info.EncryptedData)
+	cipher.NewCBCDecrypter(bc, enc.IV).CryptBlocks(plain, info.EncryptedData)
 	if plain, err = unpad(plain); err != nil {
 		return wrong(err)
 	}
@@ -190,8 +209,17 @@ func isAsn1Error(err error) bool {
 	return errors.As(err, &structural) || errors.As(err, &syntax)
 }
 
+// unwrapped 返回算法参数的 DER，去掉早期版本错误添加的 [0] / [1] 标签。
+// 早期版本写出的加密私钥 openssl 无法打开，但工具自己能读；为了这些旧文件仍可使用，读取时两种写法都接受。
+func unwrapped(rv asn1.RawValue) []byte {
+	if rv.Class == asn1.ClassContextSpecific && rv.IsCompound && (rv.Tag == 0 || rv.Tag == 1) {
+		return rv.Bytes
+	}
+	return rv.FullBytes
+}
+
 // parsePBKDF2 解析 PBKDF2 参数，PRF 缺省为 HMAC-SHA1。
-// OpenSSL 写出的 PRF 有时不带 [0] 标签，这里两种写法都接受。
+// 早期版本把 PRF 包在 [0] 里，这里两种写法都接受。
 func parsePBKDF2(der []byte) (salt []byte, iterations int, prf asn1.ObjectIdentifier, err error) {
 	children, err := rawChildren(der)
 	if err != nil || len(children) < 2 {
