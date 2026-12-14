@@ -7,7 +7,6 @@ import (
 	"math/big"
 	"sort"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -386,13 +385,58 @@ func pendingRow(p *store.PendingRecord) listRow {
 }
 
 func writeListText(w io.Writer, rows []listRow) error {
-	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "类型\t名称\t引用\t通用名\t签发者\t用途\t有效期起始\t到期时间\t剩余天数\t状态")
+	table := [][]string{strings.Split("类型|名称|引用|通用名|签发者|用途|有效期起始|到期时间|剩余天数|状态", "|")}
 	for _, r := range rows {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Type, r.Name, r.Ref, orDash(r.CommonName), orDash(r.Issuer),
-			orDash(r.Purpose), timeCell(r.NotBefore), timeCell(r.NotAfter), daysCell(r.DaysLeft), statusText[r.Status])
+		table = append(table, []string{r.Type, r.Name, r.Ref, orDash(r.CommonName), orDash(r.Issuer), orDash(r.Purpose),
+			timeCell(r.NotBefore), timeCell(r.NotAfter), daysCell(r.DaysLeft), statusText[r.Status]})
 	}
-	return tw.Flush()
+	_, err := io.WriteString(w, alignColumns(table))
+	return err
+}
+
+// alignColumns 按显示宽度对齐表格的各列（中文等宽字符占两列），返回以换行结尾的文本。
+func alignColumns(table [][]string) string {
+	widths := make([]int, len(table[0]))
+	for _, row := range table {
+		for i, c := range row {
+			if n := displayWidth(c); n > widths[i] {
+				widths[i] = n
+			}
+		}
+	}
+	var b strings.Builder
+	for _, row := range table {
+		for i, c := range row {
+			b.WriteString(c)
+			if i < len(row)-1 {
+				b.WriteString(strings.Repeat(" ", widths[i]-displayWidth(c)+2))
+			}
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// displayWidth 返回字符串在等宽字体中占的列数。
+func displayWidth(s string) int {
+	n := 0
+	for _, r := range s {
+		n++
+		if isWide(r) {
+			n++
+		}
+	}
+	return n
+}
+
+// isWide 判断字符在等宽字体中是否占两列。
+func isWide(r rune) bool {
+	switch {
+	case r >= 0x1100 && r <= 0x115F, r >= 0x2E80 && r <= 0xA4CF, r >= 0xAC00 && r <= 0xD7A3,
+		r >= 0xF900 && r <= 0xFAFF, r >= 0xFE30 && r <= 0xFE4F, r >= 0xFF00 && r <= 0xFF60, r >= 0xFFE0 && r <= 0xFFE6:
+		return true
+	}
+	return false
 }
 
 func orDash(s string) string {
