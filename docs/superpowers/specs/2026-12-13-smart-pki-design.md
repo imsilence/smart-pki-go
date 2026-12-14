@@ -43,7 +43,7 @@
 
 ## 3. 使用者与典型场景
 
-- **开发者**：本地起一个 HTTPS 服务，需要一张被本地信任的证书。`init` → `ca create` → `cert issue`，然后把 `ca.crt` 加入信任列表，把 `certs/<name>/` 下的文件交给服务。
+- **开发者**：本地起一个 HTTPS 服务，需要一张被本地信任的证书。`ca init` → `ca create` → `cert issue`，然后把 `ca.crt` 加入信任列表，把 `certs/<name>/` 下的文件交给服务。
 - **运维**：为内网的一批服务签发证书，定期 `cert check` 找出临期证书，用 `cert renew` 续签，`export` 到部署位置。
 - **测试人员**：在自动化测试里用脚本生成一套独立的 PKI，签发各种证书（正常、域名不匹配、用途不对），再用 `cert verify` 断言验证结果，或者用 `server` + `client` 走一遍真实的 TLS 握手。
 - **排查问题**：服务报证书错误时，用 `cert show` 查看证书内容，用 `cert verify` 找出失败原因，用 `client --system` 连接线上地址看服务端实际返回的是哪张证书。
@@ -118,7 +118,7 @@ pki/                                        ← 根目录：操作时只需要�
 - 证书目录和中间 CA 目录下不生成 `ca-bundle.pem`。证书目录因此不是完全自包含的：部署服务器用 `fullchain` 和私钥，客户端另行取用根目录下的 `ca-bundle.pem`。
 - 签发者是根 CA（没有中间 CA）时：`chain` 为空，不生成；`fullchain` 与 `<name>.crt` 内容相同，仍然生成，这样配置文件可以统一使用 `fullchain`。
 - `chain` / `fullchain` 在签发、续签时自动生成。签发链上的任一 CA 续签后，其下所有证书的这两个文件自动刷新。`export` 复制整个证书目录，内容相同。
-- 根目录下的 `ca-bundle.pem` 在以下操作后重新生成：`init`、新建或续签中间 CA、续签根 CA。根 CA 换过钥时，`ca-bundle.pem` 还包含 `ca-cross.pem` 中的证书和 `archive/` 中的旧根证书。
+- 根目录下的 `ca-bundle.pem` 在以下操作后重新生成：`ca init`、新建或续签中间 CA、续签根 CA。根 CA 换过钥时，`ca-bundle.pem` 还包含 `ca-cross.pem` 中的证书和 `archive/` 中的旧根证书。
 - **根 CA 换钥与 `ca-cross.pem`**：设备的信任列表里保存的是根 CA 的名称和公钥，所以根 CA 换私钥后，公钥变了，只信任旧根的设备会验证失败。解决办法是**交叉签名**：用旧私钥给"带新公钥的根证书"再签一次。这张证书的主题、公钥与新的根证书完全相同，只是签名者是旧私钥。
   - `ca renew --ca . --new-key` 时生成新私钥，写出新的自签名根证书 `ca.crt`（给新设备安装），同时用旧私钥签出交叉签名证书，写入根目录下的 `ca-cross.pem`；旧的自签名根证书和旧私钥文件移入 `archive/`（与中间 CA 换钥续签相同）。
   - 根 CA 可以多次换钥。每次换钥生成一张新的交叉签名证书，**由当时的那把旧私钥签名**，并放在 `ca-cross.pem` 的最前面；文件中已有的交叉签名证书保留。因此 `ca-cross.pem` 中的第 n 张证书由第 n−1 把私钥签名，只信任任意一把旧私钥对应根证书的设备，都能沿这个顺序验证到新的根证书。
@@ -132,7 +132,7 @@ pki/                                        ← 根目录：操作时只需要�
 
 ```
 # 1. 初始化：在根目录下生成自签根 CA
-smart-pki init          --root ./pki --cn "Dev Root CA" [--org ...] [--days 21915] [--key ecdsa-p256]
+smart-pki ca init          --root ./pki --cn "Dev Root CA" [--org ...] [--days 21915] [--key ecdsa-p256]
 
 # 2. 中间 CA：由某个已有 CA 签发，可多级。--issuer 是 CA 的引用（见 4.4）
 smart-pki ca import     --root ./pki --name prod-root   --cert root.crt   --key root.key             # 导入已有根 CA
@@ -160,7 +160,7 @@ smart-pki cert import  --root ./pki --issuer prod-issuer --name web1 --cert ./we
 
 # 5. 续签
 smart-pki cert renew    --root ./pki --cert dev-issuer/server1 [--days 365] [--new-key] [--san ...] [--backdate 1d]
-#    --backdate 为所有签发类命令（init / ca create / ca renew / cert issue / cert renew）的通用参数，见第 7 节
+#    --backdate 为所有签发类命令（ca init / ca create / ca renew / cert issue / cert renew）的通用参数，见第 7 节
 
 # 6. 验证
 smart-pki cert verify   --root ./pki --cert dev-issuer/server1 [--host server1.local] [--ip 10.0.0.5] [--purpose server]
@@ -195,7 +195,7 @@ smart-pki ca delete     --root ./pki --ca dev-issuer [--yes]                    
 smart-pki crl gen       --root ./pki [--ca dev-issuer] [--days 30]                  # 不指定 --ca 时为所有 CA 重新生成
 ```
 
-- `--root`：根目录。省略时依次取：环境变量 `SMART_PKI_ROOT`；没有设置时为 `<当前工作目录>/pki`。目录不存在时，创建类命令（`init`、`ca import` 导入根 CA）创建它，其他命令报错并提示先执行 `init`。
+- `--root`：根目录。省略时依次取：环境变量 `SMART_PKI_ROOT`；没有设置时为 `<当前工作目录>/pki`。目录不存在时，创建类命令（`ca init`、`ca import` 导入根 CA）创建它，其他命令报错并提示先执行 `ca init`。
 - **语言**：帮助信息（`--help`）、报错、提示和确认提问用中文；命令名、参数名、`--json` 输出的字段名和取值（类型、用途、状态等）用英文，便于脚本处理。
 - `--json`：让 `show` / `list` / `check` / `verify` / `client` 输出 JSON，便于脚本断言。
 - 口令：默认不需要提供，工具自动使用私钥所在目录下的口令文件（见第 5 节）。只有在目录中没有口令文件时，才需要用 `--passphrase-file` 或环境变量提供，或在终端输入。`show` / `list` / `check` / `verify` 从不需要口令。导出 p12 / jks 使用单独的导出口令（见 4.8）。
@@ -212,7 +212,7 @@ smart-pki crl gen       --root ./pki [--ca dev-issuer] [--days 30]              
 
 ### 4.5 命令语义
 
-**init**：根目录不存在时创建；已存在 `ca.crt` 时报错，不覆盖。生成根 CA 密钥对和自签证书。`--cn` 必填；`--protect`（默认 `false`，见第 5 节）决定私钥是否只以带口令的形式保存；`--org`、`--ou`、`--country`、`--crl-url`（见 4.7）可选。同时写入 `config.json`。
+**ca init**：根目录不存在时创建；已存在 `ca.crt` 时报错，不覆盖。生成根 CA 密钥对和自签证书。`--cn` 必填；`--protect`（默认 `false`，见第 5 节）决定私钥是否只以带口令的形式保存；`--org`、`--ou`、`--country`、`--crl-url`（见 4.7）可选。同时写入 `config.json`。
 
 **ca create**：生成中间 CA 密钥对，由 `--issuer` 指定的 CA 签发。支持 `--protect`（默认 `false`，见第 5 节）。名称已被任何中间 CA、证书或待签发 CSR 占用时报错（见 4.4）。
 
@@ -248,11 +248,11 @@ smart-pki crl gen       --root ./pki [--ca dev-issuer] [--days 30]              
 
 续签采用"先写新文件，再把旧文件移入 `archive/`"的顺序：新证书和新私钥先以临时文件名写到同一目录，旧的 `<name>.crt`（换钥时还有 `<name>.key`）再移入 `archive/<旧序列号>.*`，最后把临时文件改成正式文件名。任何时刻被中断，已有的证书和私钥都不会丢失，重新执行命令即可（重新执行会再生成一个新版本，无害）。
 
-**ca import**：把一个已经存在的 CA（根 CA 或中间 CA）接入根目录，之后它和用 `init` / `ca create` 创建的 CA 完全一样，可以用来签发、续签、吊销、生成 CRL。目录结构即存储，工具不区分 CA 是创建的还是导入的；这个命令做的是按正确的格式生成文件，并在写入前检查。
+**ca import**：把一个已经存在的 CA（根 CA 或中间 CA）接入根目录，之后它和用 `ca init` / `ca create` 创建的 CA 完全一样，可以用来签发、续签、吊销、生成 CRL。目录结构即存储，工具不区分 CA 是创建的还是导入的；这个命令做的是按正确的格式生成文件，并在写入前检查。
 
 - **参数**：`--name` 是 CA 在根目录中的名称（必填，遵守 4.4 的名称唯一规则）；`--cert` 是 CA 证书（PEM）；`--key` 是它的私钥，可以是明文或加密的 PKCS#8 PEM，也可以是 openssl 传统格式（RSA PKCS#1、EC SEC1）；加密的私钥按第 5 节的口令获取顺序提供口令。`--chain` 可选，是中间 CA 到根 CA 的证书链（PEM，不含中间 CA 自己）。
 - **判断根 CA 还是中间 CA**：只看证书本身。主题与签发者相同且自签名的是根 CA，否则是中间 CA。
-- **导入根 CA**：`--root` 指向的目录必须不存在或为空目录；根目录下只能有一个根 CA，已经有根 CA 时报错。命令创建 4.1 的目录结构并写入 `ca.crt`、`ca.key`、`ca.key.enc`、`ca.pass`，其他文件与 `init` 的产物相同。
+- **导入根 CA**：`--root` 指向的目录必须不存在或为空目录；根目录下只能有一个根 CA，已经有根 CA 时报错。命令创建 4.1 的目录结构并写入 `ca.crt`、`ca.key`、`ca.key.enc`、`ca.pass`，其他文件与 `ca init` 的产物相同。
 - **导入中间 CA**：根目录必须已经有根 CA。命令根据证书的签发者在根目录中查找签发它的 CA，并用该 CA 的公钥验证证书上的签名；找不到或验证失败时报错，并说明这个中间 CA 的上级不在根目录中，需要先导入它的上级。验证通过后，再检查上级 CA 的 `PathLength` 约束允许它作为下级。证书链优先使用 `--chain`；没有给出时用查找到的上级 CA 自己的链拼出。文件写入 `issuers/<名称>/`，与 `ca create` 的产物相同。
 - **写入前的检查**：证书和私钥必须是同一把密钥；证书必须是 CA 证书（BasicConstraints `CA=true`）；证书不能已过期或尚未生效，否则报错。任何一项失败都不写入任何文件。
 - **口令**：`ca.key.enc` 的口令按第 5 节的规则生成（命令行提供了就用它，否则自动生成并写入 `ca.pass`），与输入私钥原来的口令无关。
@@ -357,7 +357,7 @@ pending         web2           (待签发)              web2.local             -
 
 **CA 续签时的处理**：`ca renew` 先把旧的 `ca.crl` 移入 `archive/<旧序列号>.crl`，再由新版本证书重新生成 `ca.crl`（吊销记录不变）。这样由旧版本签发的证书仍然可以用旧版本的 CRL 检查吊销状态。
 
-**CRL 分发地址**：`init --crl-url <地址模板>` 设置后，记录在根目录的 `config.json` 中，该根下之后签发的所有中间 CA 和终端证书都带上 CRL Distribution Points 扩展。模板中的 `{ca}` 替换为 CA 的引用路径（根 CA 为 `root`），例如 `http://pki.example.com/crl/{ca}.crl`，对 `dev-issuer` 签发的证书即 `http://pki.example.com/crl/dev-issuer.crl`。不设置时不带该扩展，只能用 `cert verify --root` 做本地吊销检查。`config.json` 可以手工编辑，修改后只影响之后签发的证书。
+**CRL 分发地址**：`ca init --crl-url <地址模板>` 设置后，记录在根目录的 `config.json` 中，该根下之后签发的所有中间 CA 和终端证书都带上 CRL Distribution Points 扩展。模板中的 `{ca}` 替换为 CA 的引用路径（根 CA 为 `root`），例如 `http://pki.example.com/crl/{ca}.crl`，对 `dev-issuer` 签发的证书即 `http://pki.example.com/crl/dev-issuer.crl`。不设置时不带该扩展，只能用 `cert verify --root` 做本地吊销检查。`config.json` 可以手工编辑，修改后只影响之后签发的证书。
 
 **发布**：`export --ca <引用>` 会一并复制该 CA 的 `ca.crl`（如果存在），用于放到 HTTP 服务上。工具本身不联网。
 
@@ -401,14 +401,14 @@ pending         web2           (待签发)              web2.local             -
 - **每个私钥都以两种形式保存**（CA、终端证书、`cert gen` 生成的私钥都一样）：`<name>.key` 是不带口令的明文 PKCS#8 PEM，可直接交给 nginx、Node 等程序；`<name>.key.enc` 是带口令的加密私钥，用于需要口令保护私钥的场合。CA 的对应文件是 `ca.key` 和 `ca.key.enc`。
 - **口令保存在私钥所在的目录**：`<name>.pass`（CA 为 `ca.pass`），一行文本，权限 0600。私钥、加密私钥和口令都在同一个目录里，整个根目录拷贝到别处后不需要重新输入口令。
 - 所有私钥和口令文件的权限都是 0600。需要更高的安全级别时，可以删除目录中的明文私钥 `<name>.key`，工具会改用口令文件解密 `<name>.key.enc`；连口令文件也删除时，工具在需要私钥时按下一条的顺序获取口令。README 中说明这一点。
-- **口令的生成**：生成新私钥时（`init`、`ca create`、`cert issue --name`、`cert gen`、带 `--new-key` 的续签），如果命令行提供了口令就用它，否则自动生成随机口令（24 字节，URL-safe base64）并写入该私钥目录下的口令文件。续签且不换钥时，沿用原来的私钥、加密私钥和口令文件（或原有的保护状态）。
-- **`--protect`：只保存带口令的加密私钥**。`--protect` 默认为 `false`，即上面描述的行为。以下命令可以加 `--protect`：`init`、`ca create`、`cert gen`、`cert issue`（生成私钥时），以及续签时带 `--new-key` 的情况。
+- **口令的生成**：生成新私钥时（`ca init`、`ca create`、`cert issue --name`、`cert gen`、带 `--new-key` 的续签），如果命令行提供了口令就用它，否则自动生成随机口令（24 字节，URL-safe base64）并写入该私钥目录下的口令文件。续签且不换钥时，沿用原来的私钥、加密私钥和口令文件（或原有的保护状态）。
+- **`--protect`：只保存带口令的加密私钥**。`--protect` 默认为 `false`，即上面描述的行为。以下命令可以加 `--protect`：`ca init`、`ca create`、`cert gen`、`cert issue`（生成私钥时），以及续签时带 `--new-key` 的情况。
   - 加了 `--protect` 时，只写入 `<name>.key.enc`，**不写入**明文私钥 `<name>.key`，也**不写入**口令文件 `<name>.pass`。目录中没有任何明文形式的私钥或口令，能读到目录的人拿不到私钥。
   - 口令不能自动生成，必须由使用者提供：终端下输入两遍（两次不一致时重新输入），或者用 `--passphrase-file`、环境变量 `SMART_PKI_PASSPHRASE` 提供；既没有提供口令、也不是在终端下运行时，命令报错。
   - 是否受保护随证书一起记录。之后凡是用到这把私钥的命令，都要求提供口令，获取顺序见下一条；用不到私钥的命令（`show`、`list`、`check`、`verify` 等）照常不需要口令。
   - 续签时不换钥，则保持原有的保护状态不变；加 `--new-key` 时以当时的 `--protect` 为准。例如未加保护的证书用 `--new-key --protect` 续签后，新私钥就是受保护的。
   - `list` 和 `show` 的输出中标明私钥是否受保护（JSON 字段 `protected`）。
-  - 口令丢失后无法恢复私钥，只能换新的私钥；根 CA 的私钥丢失时只能重新 `init` 并重新签发所有证书。
+  - 口令丢失后无法恢复私钥，只能换新的私钥；根 CA 的私钥丢失时只能重新 `ca init` 并重新签发所有证书。
   - 终端证书也可以使用 `--protect`，但要注意 nginx、Envoy 等服务器需要直接读取私钥文件，不能使用带口令的私钥；需要明文私钥时用 `export` 导出。
 - **口令的获取顺序**（目录中没有口令文件、需要解密私钥时）：`--passphrase-file <文件>` > 环境变量 `SMART_PKI_PASSPHRASE` > 终端交互输入（仅在是终端时可用；既没有提供口令也不是终端时报错）。生成新私钥时，命令行或环境变量提供的口令优先于同目录已有的口令文件。
 - 加密私钥文件采用标准格式：**加密的 PKCS#8**（PEM 块 `-----BEGIN ENCRYPTED PRIVATE KEY-----`，即 `openssl genpkey` / `openssl pkcs8 -topk8` 的默认输出），不使用任何自定义格式。这样 openssl、nginx、Java 等工具都能直接打开 `<name>.key.enc`，口令就是同目录下的口令文件。
@@ -469,7 +469,7 @@ type Store interface {
     PendingAll() ([]PendingRecord, error)
 
     // 修改（证书和私钥文件要么完整生效，要么保持原状；链文件见 6.1）
-    InitRoot(ca CARecord) error                                    // init
+    InitRoot(ca CARecord) error                                    // ca init
     CreateIntermediate(issuerRef string, ca CARecord, chainPEM []byte) error   // ca create
     CreatePending(name string, keyDER []byte, passphrase []byte, csrPEM []byte) error // cert gen；存储实现写出 key / key.enc / pass
     IssueCert(issuerRef string, cert CertRecord, chainPEM []byte) error  // cert issue、cert import（含从 pending 移入私钥的情况；cert import 时证书原样写入）
@@ -547,7 +547,7 @@ internal/tlstest/              server / client：启动测试用 HTTPS 服务、
 
 - `internal/pki`：生成根 CA → 中间 CA → 终端证书，用 `x509.Certificate.Verify` 验证链能通过；续签后的证书主题、SAN 不变、序列号改变；`--new-key` 后公钥改变；有效期截断规则；默认 `--backdate` 为 24 小时、`--backdate 0` 时从当前时间生效、到期时间不受 `--backdate` 影响；各种密钥类型组合的签发与验证；过期、域名不匹配、用途不符时验证失败。
 - `internal/store/dirstore`：每个修改操作执行后目录布局符合 4.1；链文件内容正确：`chain` 不含终端证书和根、`fullchain` 等于终端证书加 `chain`，且第一张是直接签发者；签发者为根 CA 时不生成 `chain`；根目录下的 `ca-bundle.pem` 包含根 CA 和所有中间 CA 的当前版本及归档版本；归档文件的文件名正确；续签中途模拟失败（注入错误）后旧文件仍在原位置或已在 `archive/` 中，没有丢失；错误口令在读取私钥时报错；工具写出的 `key.enc` 能用 `openssl pkey -passin file:pass` 读回，与 `key` 是同一把私钥；用 openssl 生成的加密私钥（`-v2 aes-256-cbc` 和 `-v2prf hmacWithSHA512` 两种参数）替换 `key.enc` 并把口令写入 `pass` 后，工具仍能读取；`.smart-pki.lock` 存在时给出提示；换钥续签中间 CA 后，旧终端证书的 `chain` 使用归档中的旧版本。
-- `internal/cli`：用 cobra 的 `SetArgs` 对每条命令做端到端测试，覆盖第 4 节的典型流程：`init` → `ca create` → `cert gen` + `cert issue --csr` → `cert issue` → `export` → 用标准库验证导出的文件；续签后旧版本在 `archive/` 中；续签中间 CA 后由旧版本签发的终端证书仍能验证通过；根 CA 用原私钥续签后所有证书仍能验证通过；根 CA 换钥续签后生成 `ca-cross.pem`，换钥前后签发的中间 CA 和终端证书都能验证通过，只把旧根证书（`archive/` 中的）作为信任锚时也能验证通过新私钥签发的证书，`chain` 文件末尾附有交叉签名证书；根 CA 换钥两次后 `ca-cross.pem` 有两张证书，只信任最初根证书的锚仍能验证通过；已过期的证书可以续签；带 `--protect` 的 `init`、`ca create`、`cert issue` 的目录中没有明文私钥和口令文件，不提供口令时需要私钥的命令报错，提供口令（文件、环境变量）后成功，`show` / `list` / `verify` 不需要口令；不带 `--protect` 时目录中有明文私钥和口令文件；`cert check` 在临期时退出码为 1。
+- `internal/cli`：用 cobra 的 `SetArgs` 对每条命令做端到端测试，覆盖第 4 节的典型流程：`ca init` → `ca create` → `cert gen` + `cert issue --csr` → `cert issue` → `export` → 用标准库验证导出的文件；续签后旧版本在 `archive/` 中；续签中间 CA 后由旧版本签发的终端证书仍能验证通过；根 CA 用原私钥续签后所有证书仍能验证通过；根 CA 换钥续签后生成 `ca-cross.pem`，换钥前后签发的中间 CA 和终端证书都能验证通过，只把旧根证书（`archive/` 中的）作为信任锚时也能验证通过新私钥签发的证书，`chain` 文件末尾附有交叉签名证书；根 CA 换钥两次后 `ca-cross.pem` 有两张证书，只信任最初根证书的锚仍能验证通过；已过期的证书可以续签；带 `--protect` 的 `ca init`、`ca create`、`cert issue` 的目录中没有明文私钥和口令文件，不提供口令时需要私钥的命令报错，提供口令（文件、环境变量）后成功，`show` / `list` / `verify` 不需要口令；不带 `--protect` 时目录中有明文私钥和口令文件；`cert check` 在临期时退出码为 1。
 - `internal/pki`（吊销）：生成的 CRL 能用对应 CA 的证书验签，包含正确的吊销序列号和原因；`crl_url` 设置后签发的证书带有 CDP 扩展，未设置时没有；验证时序列号在 CRL 中则失败，CRL 过期或签名无效则失败，CRL 缺失则通过；CA 换钥续签后，旧版本签发的已吊销证书用归档的 CRL 检查，结果仍为已吊销。
 - `internal/export`：导出的 p12 能用 `go-pkcs12` 的解码函数读回，环境中已安装 openssl 时再用 `openssl pkcs12 -info` 验证；导出的 JKS 能用 `keystore-go` 读回，条目数、别名、私钥与证书链正确；`--truststore` 导出的条目数等于 `ca-bundle.pem` 中的证书数；`--legacy` 导出的 p12 同样可以读回。
 - `internal/tlstest`：在回环地址上用随机端口启动 `server`，再用 `client` 连接：证书正确时验证通过；证书已过期、主机名与 SAN 不匹配、签发 CA 不在信任来源中、EKU 不含 `ServerAuth` 时验证失败并给出对应原因；服务端要求客户端证书时，不带证书连接失败（连接错误），带正确的证书通过，服务端打印出客户端证书的主题；`client --cert` 和 `--key` 只给其中一个时按参数错误退出；客户端使用带口令的加密私钥时能正常连接；已吊销的证书用 `--root` 验证失败；`--insecure` 连接过期的证书时成功，并输出"未验证"和失败原因；`--url` 主机名与 `--addr` 不同时按 `--url` 的主机名验证。

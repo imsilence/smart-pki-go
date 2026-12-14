@@ -39,7 +39,7 @@ make cross          # linux / darwin / windows，amd64 和 arm64
 
 ```sh
 # 1. 初始化根目录并生成自签根 CA（私钥默认为 ECDSA P-256）
-smart-pki init --cn "Example Root CA" --org Example
+smart-pki ca init --cn "Example Root CA" --org Example
 
 # 2. 由根 CA 签发一个中间 CA
 smart-pki ca create --name dev-issuer --cn "Example Dev Issuer"
@@ -114,7 +114,7 @@ pki/
 
 | 命令 | 说明 |
 |---|---|
-| `init` | 初始化根目录并生成自签根 CA |
+| `ca init` | 初始化根目录并生成自签根 CA |
 | `ca create` | 由一个已有 CA 签发中间 CA |
 | `ca import` | 导入已有的根 CA 证书和私钥 |
 | `ca show` | 打印 CA 证书内容 |
@@ -232,7 +232,7 @@ smart-pki client --url https://127.0.0.1:8443 --ca ./ca.crt
 2. **生成私钥时加 `--protect`。** 只写入加密私钥，不写明文私钥和口令文件。口令必须由你提供，不能自动生成：
 
    ```sh
-   smart-pki init --protect --cn "Example Root CA"           # 终端下输入两遍口令
+   smart-pki ca init --protect --cn "Example Root CA"           # 终端下输入两遍口令
    SMART_PKI_PASSPHRASE='口令' smart-pki ca create --name dev-issuer --protect
    smart-pki cert issue --name server1 --issuer dev-issuer --protect --passphrase-file /path/to/pass
    ```
@@ -241,7 +241,7 @@ smart-pki client --url https://127.0.0.1:8443 --ca ./ca.crt
 
 注意：
 
-- 口令丢失后无法恢复私钥，只能更换私钥；根 CA 私钥丢失时只能重新 `init` 并重新签发所有证书。
+- 口令丢失后无法恢复私钥，只能更换私钥；根 CA 私钥丢失时只能重新 `ca init` 并重新签发所有证书。
 - 续签时不换私钥则保持原有的保护状态；带 `--new-key` 时以当时是否加了 `--protect` 为准。
 - nginx、Envoy 等服务器需要直接读取私钥文件，不能使用带口令的私钥；需要明文私钥时用 `export` 导出。
 - 终端证书使用 `--protect` 后，私钥以明文形式存在的位置只有导出的文件。

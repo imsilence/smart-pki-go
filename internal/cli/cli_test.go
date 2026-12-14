@@ -48,7 +48,7 @@ func newRoot(t *testing.T) string {
 func setup(t *testing.T) string {
 	t.Helper()
 	root := newRoot(t)
-	mustRun(t, root, nil, "init", "--root", root, "--cn", "Test Root CA", "--org", "Test")
+	mustRun(t, root, nil, "ca", "init", "--root", root, "--cn", "Test Root CA", "--org", "Test")
 	mustRun(t, root, nil, "ca", "create", "--root", root, "--name", "dev-issuer", "--cn", "Dev Issuer CA")
 	return root
 }
@@ -111,7 +111,7 @@ func findRow(rows []listRow, name string) listRow {
 
 func TestInit(t *testing.T) {
 	root := newRoot(t)
-	out := mustRun(t, root, nil, "init", "--root", root, "--cn", "Test Root CA", "--org", "Test", "--country", "CN")
+	out := mustRun(t, root, nil, "ca", "init", "--root", root, "--cn", "Test Root CA", "--org", "Test", "--country", "CN")
 	if !strings.Contains(out, "Test Root CA") {
 		t.Fatalf("输出中没有主题：%s", out)
 	}
@@ -131,11 +131,11 @@ func TestInit(t *testing.T) {
 		}
 	}
 	// 已初始化时不能重复执行。
-	if code, _ := run(t, root, nil, "init", "--root", root, "--cn", "Again"); code != exitError {
+	if code, _ := run(t, root, nil, "ca", "init", "--root", root, "--cn", "Again"); code != exitError {
 		t.Errorf("重复 init 应以 %d 退出，实际 %d", exitError, code)
 	}
 	// --cn 必填。
-	if code, _ := run(t, root, nil, "init", "--root", filepath.Join(t.TempDir(), "x")); code != exitUsage {
+	if code, _ := run(t, root, nil, "ca", "init", "--root", filepath.Join(t.TempDir(), "x")); code != exitUsage {
 		t.Errorf("缺少 --cn 应以 %d 退出，实际 %d", exitUsage, code)
 	}
 }
@@ -207,11 +207,11 @@ func TestProtect(t *testing.T) {
 	os.WriteFile(pass, []byte("env-secret"), 0600)
 
 	// 不提供口令且不在终端中：报错。
-	if code, _ := run(t, root, nil, "init", "--root", root, "--cn", "Protected Root", "--protect"); code != exitError {
+	if code, _ := run(t, root, nil, "ca", "init", "--root", root, "--cn", "Protected Root", "--protect"); code != exitError {
 		t.Fatalf("不带口令的 --protect 应以 %d 退出，实际 %d", exitError, code)
 	}
 	// 用环境变量提供口令。
-	mustRun(t, root, map[string]string{"SMART_PKI_PASSPHRASE": "env-secret"}, "init", "--root", root, "--cn", "Protected Root", "--protect")
+	mustRun(t, root, map[string]string{"SMART_PKI_PASSPHRASE": "env-secret"}, "ca", "init", "--root", root, "--cn", "Protected Root", "--protect")
 	for _, name := range []string{"ca.key", "ca.pass"} {
 		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
 			t.Errorf("--protect 时不应有 %s", name)
