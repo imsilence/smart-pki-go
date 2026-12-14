@@ -298,7 +298,7 @@ func subject(cmd *cobra.Command, name string) pki.Subject {
 
 // issueFlags 添加签发类命令的通用参数：--key、--protect、--backdate、--days。
 func issueFlags(cmd *cobra.Command) {
-	cmd.Flags().String("key", "ecdsa-p256", "私钥算法：ecdsa-p256（默认）、rsa-2048、rsa-4096、ed25519")
+	cmd.Flags().String("key", "ecdsa-p256", "私钥算法：ecdsa-p256（默认）、ecdsa-p384、ecdsa-p521、rsa-2048、rsa-4096、rsa-8192、ed25519")
 	cmd.Flags().Bool("protect", false, protectHelp)
 	cmd.Flags().String("backdate", "1d", "证书生效时间比当前时间提前的时长（如 1d、1h、0）")
 	cmd.Flags().Int("days", 0, "有效期天数；省略时根 CA 为 60 年、中间 CA 为 10 年、终端证书为 5 年")

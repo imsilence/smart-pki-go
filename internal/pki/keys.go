@@ -18,16 +18,20 @@ import (
 const DefaultKey = "ecdsa-p256"
 
 // KeySpecs 是 --key 可取的全部值。
-var KeySpecs = []string{"ecdsa-p256", "rsa-2048", "rsa-4096", "ed25519"}
+var KeySpecs = []string{"ecdsa-p256", "ecdsa-p384", "ecdsa-p521", "rsa-2048", "rsa-4096", "rsa-8192", "ed25519"}
 
-var rsaSizes = map[string]int{"rsa-2048": 2048, "rsa-4096": 4096}
+var curves = map[string]elliptic.Curve{"ecdsa-p256": elliptic.P256(), "ecdsa-p384": elliptic.P384(), "ecdsa-p521": elliptic.P521()}
+
+var rsaSizes = map[string]int{"rsa-2048": 2048, "rsa-4096": 4096, "rsa-8192": 8192}
 
 // GenerateKey 按类型生成私钥，类型见 KeySpecs。
 func GenerateKey(spec string) (crypto.Signer, error) {
 	switch spec {
 	case "", DefaultKey:
-		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	case "rsa-2048", "rsa-4096":
+		return ecdsa.GenerateKey(curves[DefaultKey], rand.Reader)
+	case "ecdsa-p384", "ecdsa-p521":
+		return ecdsa.GenerateKey(curves[spec], rand.Reader)
+	case "rsa-2048", "rsa-4096", "rsa-8192":
 		return rsa.GenerateKey(rand.Reader, rsaSizes[spec])
 	case "ed25519":
 		_, key, err := ed25519.GenerateKey(rand.Reader)

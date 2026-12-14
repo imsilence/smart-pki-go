@@ -220,7 +220,7 @@ smart-pki crl gen       --root ./pki [--ca dev-issuer] [--days 30]              
 
 **cert issue（`--csr` 模式）**：解析 CSR，校验签名，用 `--issuer` 指定的 CA 签发。证书主题和 SAN 取自 CSR（没有 SAN 则不加）。`--name` 必填。如果 `csr/<name>/<name>.key` 存在且公钥与 CSR 一致，签发后把私钥一并移到 `certs/<name>/`，并删除 `csr/<name>/`；否则只保存证书，`certs/<name>/` 下没有私钥文件。
 
-**cert issue（`--name` 模式）**：生成私钥并签发。`--san` 省略时默认为 `dns:<cn>`。可通过 `--key ecdsa-p256|rsa-2048|rsa-4096|ed25519`、`--days`、`--eku server,client`、`--org`、`--protect`（默认 `false`，见第 5 节）等参数调整。未给出的主题字段（`--org` 等）不写入证书，不从签发者继承；主题至少包含 CN。
+**cert issue（`--name` 模式）**：生成私钥并签发。`--san` 省略时默认为 `dns:<cn>`。可通过 `--key ecdsa-p256|ecdsa-p384|ecdsa-p521|rsa-2048|rsa-4096|rsa-8192|ed25519`、`--days`、`--eku server,client`、`--org`、`--protect`（默认 `false`，见第 5 节）等参数调整。未给出的主题字段（`--org` 等）不写入证书，不从签发者继承；主题至少包含 CN。
 
 **cert issue（`--from-cert` 模式）**：以一张现有的证书为模板，用 `--issuer` 指定的根 CA 或中间 CA 重新签发，用于更换 CA 时不必逐个重新生成 CSR。`--name` 必填，遵守名称约束。
 
@@ -290,7 +290,7 @@ pending         web2           (待签发)              web2.local             -
 - 序列号（十六进制）、版本
 - 生效时间、到期时间、剩余天数，以及"未生效 / 有效 / 已过期"状态
 - 签名算法
-- 公钥算法和长度（RSA 2048 / RSA 4096 / ECDSA P-256 / Ed25519），以及公钥的指纹
+- 公钥算法和长度（RSA 2048 / 4096 / 8192，ECDSA P-256 / P-384 / P-521，Ed25519），以及公钥的指纹
 - SAN（DNS、IP、邮箱、URI）
 - BasicConstraints（是否 CA、路径长度）、KeyUsage、ExtendedKeyUsage
 - SKI、AKI、CRL Distribution Points
@@ -507,7 +507,7 @@ type Store interface {
 - 序列号：`crypto/rand` 生成的正整数，至少 128 位。
 - SKI：由公钥计算得到；AKI：签发者的 SKI。
 - 签名算法：ECDSA 密钥用 ECDSA-with-SHA256，RSA 用 SHA256-with-RSA，Ed25519 用 Ed25519。签发者和被签发者密钥类型可以不同。
-- 密钥类型：`--key` 取值 `ecdsa-p256`（默认）、`rsa-2048`、`rsa-4096`、`ed25519`。RSA 使用标准的 PKCS#1 v1.5 签名（`SHA256-with-RSA`）；ECDSA 使用 NIST P-256 曲线；Ed25519 使用 `crypto/ed25519`。私钥文件（`key` 和 `key.enc`）统一使用 PKCS#8 编码，因此三种算法的文件格式相同。CSR 中 RSA 公钥的签名同样是 `SHA256-with-RSA`。`--new-key` 续签时可以用 `--key` 换成另一种算法。导出 p12 / jks 时三种算法都可以封装，但 Java 等外部程序对 Ed25519 的支持取决于其版本。
+- 密钥类型：`--key` 取值 `ecdsa-p256`（默认）、`ecdsa-p384`、`ecdsa-p521`、`rsa-2048`、`rsa-4096`、`rsa-8192`、`ed25519`。RSA 使用标准的 PKCS#1 v1.5 签名（`SHA256-with-RSA`）；ECDSA 默认使用 NIST P-256 曲线，签名哈希统一为 SHA-256；Ed25519 使用 `crypto/ed25519`。私钥文件（`key` 和 `key.enc`）统一使用 PKCS#8 编码，因此三种算法的文件格式相同。CSR 中 RSA 公钥的签名同样是 `SHA256-with-RSA`。`--new-key` 续签时可以用 `--key` 换成另一种算法。导出 p12 / jks 时三种算法都可以封装，但 Java 等外部程序对 Ed25519 的支持取决于其版本。
 - 有效期上限：下级证书的 `not_after` 不得超过其签发者的 `not_after`；超过时截断到签发者的到期时间，并给出提示。
 - 生效时间（`--backdate`）：所有新签发的证书（根 CA、中间 CA、终端证书，包括首次签发和续签）的 `not_before` 为"当前时间减去 `--backdate`"，默认 `1d`（24 小时）。取值支持 `500ms`、`10s`、`1h`、`1d` 这类时长写法，`--backdate 0` 表示从当前时间生效。这样在时钟略有偏差的机器上，刚签发或刚续签的证书不会因为"尚未生效"而验证失败。
 - 默认有效期按年计算：`--days` 省略时，到期时间为生效时间加上默认年数（根 CA 60 年、中间 CA 10 年、终端证书 5 年，见上表），这样不受闰年影响；给出 `--days` 时按天数计算。
@@ -559,7 +559,7 @@ internal/tlstest/              server / client：启动测试用 HTTPS 服务、
 - `internal/cli`：`cert import` 导入后 `list` 中出现该证书，`cert verify` 通过，带私钥导入时可以 `cert renew`；签发者不匹配、证书是 CA 证书、私钥不匹配、名称已占用时报错且不留下任何文件；`cert issue --from-cert` 得到的证书主题、SAN、密钥用途与模板一致，签发者是指定的 CA，`cert verify` 通过；不给 `--key` 时沿用模板的公钥且目录下没有私钥文件；`--new-key` 时公钥与模板不同。
 - `internal/cli`：`cert delete` 对未吊销的证书先吊销再删除，目录改名为 `<名称>.<时间>.deleted`，之后 `list` 中不再出现，同一名称可以重新签发；对已吊销的证书直接删除且不要求口令；`ca delete --ca .` 报错；删除仍有有效下级的中间 CA 报错并列出下级；被删除的中间 CA 签出的证书 `cert verify` 失败；`list --include-deleted` 列出已删除的条目。
 - `internal/cli`：`cert revoke` 后 `cert verify` 以退出码 1 失败并输出原因；`crl gen` 刷新 `ca.crl` 的 `NextUpdate`；吊销当前版本后同名可以重新签发；导出 p12 / jks 后文件权限为 0600。
-- `internal/cli`（解析）：`cert show --cert` 对 PEM 文件、DER 文件、多证书文件和 CSR 都能输出上述字段；`--json` 可以被反序列化；`--field enddate` 只输出一个值；RSA、ECDSA、Ed25519 三种密钥类型的证书都能正确显示公钥算法和长度。
+- `internal/cli`（解析）：`cert show --cert` 对 PEM 文件、DER 文件、多证书文件和 CSR 都能输出上述字段；`--json` 可以被反序列化；`--field enddate` 只输出一个值；全部密钥类型（三种 ECDSA 曲线、三种 RSA 长度、Ed25519）的证书都能正确显示公钥算法和长度。
 
 ## 10. 实现者可以自行决定的事项
 

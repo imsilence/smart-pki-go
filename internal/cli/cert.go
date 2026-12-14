@@ -29,7 +29,7 @@ func newCertCmd() *cobra.Command {
 const (
 	sanHelp  = "主体备用名称，逗号分隔，如 dns:a.com,ip:10.0.0.1,email:a@b.com,uri:https://a.com"
 	ekuHelp  = "扩展密钥用途，逗号分隔：server、client（默认 server）"
-	keyFlag  = "私钥算法：ecdsa-p256（默认）、rsa-2048、rsa-4096、ed25519"
+	keyFlag  = "私钥算法：ecdsa-p256（默认）、ecdsa-p384、ecdsa-p521、rsa-2048、rsa-4096、rsa-8192、ed25519"
 	daysHelp = "有效期天数；省略时根 CA 为 60 年、中间 CA 为 10 年、终端证书为 5 年（根 CA 21900 天，中间 CA 3650 天）"
 )
 

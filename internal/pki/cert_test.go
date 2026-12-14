@@ -85,7 +85,7 @@ func pool(certs ...*x509.Certificate) *x509.CertPool {
 }
 
 func TestKeys(t *testing.T) {
-	for _, spec := range []string{"rsa-2048", "rsa-4096", "ecdsa-p256", "ed25519"} {
+	for _, spec := range KeySpecs {
 		t.Run(spec, func(t *testing.T) {
 			key, err := GenerateKey(spec)
 			if err != nil {
