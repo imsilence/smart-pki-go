@@ -15,7 +15,7 @@ import (
 func newCACmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ca",
-		Short: "管理根目录中的 CA：创建、导入、查看、续签、删除",
+		Short: "管理根目录中的 CA：初始化、创建、导入、查看、续签、删除",
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newInitCmd(), newCACreateCmd(), newListCmd(), newCARenewCmd(), newCAImportCmd(), newCADeleteCmd(), newShowCmds()[0])
